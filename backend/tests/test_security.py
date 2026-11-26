@@ -105,8 +105,11 @@ def test_logout_also_ends_the_refresh_token(client):
 def test_client_address_ignores_forged_forwarding(client, monkeypatch):
     from app.config import get_settings
 
-    r = client.get(f"{API}/auth/ip", headers={"X-Forwarded-For": "1.2.3.4, 203.0.113.9"}).json()
-    assert r["ip"] == "203.0.113.9"  # the entry our proxy appended, not the one the caller wrote
+    # behind one edge proxy + one internal hop: the caller wrote 1.2.3.4, the edge saw 203.0.113.9, Render added 10.x
+    r = client.get(f"{API}/auth/ip", headers={"X-Forwarded-For": "1.2.3.4, 203.0.113.9, 10.0.0.5"}).json()
+    assert r["ip"] == "203.0.113.9" and r["forwarded_for"][-1] == "10.0.0.5"
+    monkeypatch.setattr(get_settings(), "client_ip_strategy", "last")
+    assert client.get(f"{API}/auth/ip", headers={"X-Forwarded-For": "1.2.3.4, 10.0.0.5"}).json()["ip"] == "10.0.0.5"
     monkeypatch.setattr(get_settings(), "client_ip_strategy", "cf-connecting-ip")
     assert client.get(f"{API}/auth/ip", headers={"CF-Connecting-IP": "198.51.100.7"}).json()["ip"] == "198.51.100.7"
 

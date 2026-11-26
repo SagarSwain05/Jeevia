@@ -77,10 +77,10 @@ class Settings(BaseSettings):
     # Public base URL of the web app, used to build kiosk links.
     web_base_url: str = "http://localhost:3000"
     timezone: str = "Asia/Kolkata"
-    # How to find the caller's address for per-network limits. "last": the right-most X-Forwarded-For entry (the
-    # one our own proxy appended; clients cannot forge it), "first": left-most (only behind a proxy that strips
-    # incoming values), "direct": the socket peer, or the name of a header the proxy sets (e.g. "cf-connecting-ip").
-    client_ip_strategy: str = "last"
+    # How to find the caller's address for per-network limits (see app/netaddr.py): "hop:N" = N-th
+    # X-Forwarded-For entry from the right ("last" = hop:1), "first", "direct", or a header our proxy sets.
+    # Check with GET /api/v1/auth/ip. Render appends its own internal hop, so production uses hop:2.
+    client_ip_strategy: str = "hop:2"
     seed_demo: bool = True
     log_level: str = "INFO"
 

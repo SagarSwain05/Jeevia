@@ -50,8 +50,17 @@ def _limit(db, query, t, window: timedelta, allowed: int, message: str) -> None:
 
 @router.get("/ip")
 def my_address(request: Request):
-    """The address the server uses for this caller's per-network limits (lets operators check proxy settings)."""
-    return {"ip": client_ip(request)}
+    """The address used for this caller's per-network limits, and the caller's own forwarding headers, so an
+    operator can check the proxy setting (JEEVIA_CLIENT_IP_STRATEGY). Shows nothing about anyone else."""
+    from ..netaddr import forwarded_chain
+
+    h = request.headers
+    return {
+        "ip": client_ip(request),
+        "forwarded_for": forwarded_chain(request),
+        "headers": {k: h.get(k) for k in ("true-client-ip", "cf-connecting-ip", "x-real-ip") if h.get(k)},
+        "peer": request.client.host if request.client else None,
+    }
 
 
 @router.get("/options", response_model=AuthOptions)
