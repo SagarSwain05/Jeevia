@@ -10,27 +10,35 @@ rules:
         - any:
             - vital_gte: { field: bp_systolic, value: 140 }
             - vital_gte: { field: bp_diastolic, value: 90 }
-        - text_any: ["headache", "blurred", "vision"]
+        - text_any: ["headache", "blurred", "vision", "सिरदर्द", "सिर दर्द", "धुंधला", "sir dard", "ମୁଣ୍ଡ ବିନ୍ଧା", "ମୁଣ୍ଡବିନ୍ଧା", "ଝାପସା"]
   - id: MAT-02
     description: Pregnant with vaginal bleeding
     urgency: red
     when:
       all:
         - category: maternal
-        - text_any: ["bleeding", "spotting"]
+        # not "खून की कमी" (anaemia): only phrases that mean blood is flowing
+        - text_any: ["bleeding", "spotting", "खून बह", "खून आ", "खून निकल", "रक्तस्राव", "khoon aa", "khoon beh", "ରକ୍ତ ବାହାରୁ", "ରକ୍ତସ୍ରାବ", "ରକ୍ତ ଝରୁ"]
   - id: MAT-03
     description: Pregnant with reduced fetal movement
     urgency: red
     when:
       all:
         - category: maternal
-        - text_any: ["reduced movement", "baby not moving", "less movement", "fetal movement reduced"]
+        - text_any: ["reduced movement", "baby not moving", "less movement", "fetal movement reduced", "हलचल कम", "हिल नहीं", "हिलना कम", "ଶିଶୁ ହଲୁନି", "ହଲଚଲ କମ୍"]
   - id: MAT-04
     description: Pregnant with BP ≥ 140/90
-    urgency: yellow
+    urgency: orange
     when:
       all:
         - category: maternal
         - any:
             - vital_gte: { field: bp_systolic, value: 140 }
             - vital_gte: { field: bp_diastolic, value: 90 }
+  - id: MAT-05
+    description: Pregnant with fluid leaking
+    urgency: orange
+    when:
+      all:
+        - category: maternal
+        - text_any: ["fluid leaking", "water broke", "पानी आ", "ପାଣି ବାହାରୁ"]

@@ -20,7 +20,7 @@ export const REVIEWER_ROLES: Role[] = ["doctor", "nurse"];
 export const ADMIN_ROLES: Role[] = ["receptionist", "supervisor"];
 
 /** Urgency is assigned ONLY by the deterministic rules engine (ATP / IMCI), never by the LLM. */
-export type Urgency = "red" | "yellow" | "green";
+export type Urgency = "red" | "orange" | "yellow" | "green";
 export type PatientCategory = "normal" | "maternal" | "chronic";
 export type EncounterStatus =
   | "queued"
@@ -28,7 +28,11 @@ export type EncounterStatus =
   | "confirmed"
   | "escalated"
   | "referred"
-  | "closed";
+  | "closed"
+  | "in_consultation"
+  | "observation"
+  | "admitted"
+  | "completed";
 
 export type FacilityType =
   | "phc"
@@ -65,6 +69,13 @@ export interface User {
   email?: string | null;
   /** False when the account was verified by email and the mobile number never received a code. */
   phone_verified?: boolean;
+  /** Staff joining an existing workplace wait for its supervisor (or the employer) to approve them. */
+  approval_status?: "approved" | "pending" | "rejected";
+  approved_by?: string | null;
+  /** Doctors / nurses: their department and optional shift ("HH:MM", local time). */
+  department_id?: string | null;
+  shift_start?: string | null;
+  shift_end?: string | null;
   created_at: string;
 }
 
@@ -263,6 +274,10 @@ export interface Patient {
   organisation_id?: string | null;
   employee_code?: string | null;
   department?: string | null;
+  /** Home area: the patient app books only facilities in this district. */
+  district?: string | null;
+  state?: string | null;
+  pincode?: string | null;
   created_at: string;
 }
 
@@ -355,6 +370,10 @@ export interface IntakePayload {
   captured_offline?: boolean;
   /** When the intake was actually captured (differs from submit time for offline replays). */
   captured_at?: string | null;
+  /** Pre-coded scenarios the patient chose (see GET /scenarios). */
+  scenarios?: string[];
+  /** Reports from this patient's earlier visits (last 90 days) attached again instead of re-uploading. */
+  reuse_file_ids?: string[];
 }
 
 /* ── Triage note ──────────────────────────────────────── */
@@ -480,9 +499,149 @@ export interface Encounter {
   /** Present when the patient is on an employer's roster (never sent to patient/kiosk sessions). */
   worker?: WorkerInfo | null;
   consent?: Consent | null;
+  department?: Department | null;
+  assigned_doctor_id?: string | null;
+  assigned_doctor_name?: string | null;
+  assigned_nurse_id?: string | null;
+  assigned_nurse_name?: string | null;
+  assigned_at?: string | null;
+  /** Increments whenever the record changes; summaries made from an older version are stale. */
+  source_version?: number;
+  /** Present when this visit came in on a referral from another facility. */
+  referral_in?: Referral | null;
+  treatment?: Treatment | null;
+  ai_summary?: AiSummary | null;
+  /** Serious / long-term condition: doctor review with all recent reports. */
+  high_complexity?: boolean;
 }
 
-export type IntakeChannel = "staff_kiosk" | "kiosk_link" | "patient_app";
+export type IntakeChannel = "staff_kiosk" | "kiosk_link" | "patient_app" | "referral";
+
+/* ── Departments, routing, treatment, summaries ─────────── */
+
+export interface Department {
+  id: string;
+  facility_id: string;
+  code: string;
+  name: string;
+  kind: "emergency" | "general" | "specialty";
+  active: boolean;
+}
+
+export interface StaffLoad {
+  id: string;
+  name: string;
+  role: string;
+  on_duty: boolean;
+  in_shift: boolean;
+  open_patients: number;
+  weighted_load: number;
+}
+
+export interface DepartmentLoad {
+  department: Department | null;
+  waiting: Record<Urgency, number>;
+  doctors: StaffLoad[];
+  nurses: StaffLoad[];
+}
+
+export interface Assignment {
+  id: string;
+  encounter_id: string;
+  department_id: string | null;
+  doctor_id: string | null;
+  nurse_id: string | null;
+  reason: string;
+  by_name: string;
+  auto: boolean;
+  created_at: string;
+}
+
+export type TreatmentOutcome = "discharged" | "admitted" | "observation" | "follow_up";
+export type Stability = "stable" | "improving" | "unstable" | "critical";
+
+export interface Treatment {
+  started_at?: string;
+  started_by?: string;
+  completed_at?: string;
+  minutes?: number | null;
+  diagnosis?: string | null;
+  treatment?: string | null;
+  outcome?: TreatmentOutcome;
+  stability?: Stability;
+  follow_up_on?: string | null;
+  notes?: string | null;
+  by?: string;
+}
+
+export interface AiSummary {
+  id: string;
+  encounter_id: string;
+  source_version: number;
+  current: boolean;
+  short: string;
+  bullets: { label: string; text: string }[];
+  model: string;
+  created_at: string;
+}
+
+export interface SummaryStatus {
+  ready: number;
+  pending: number;
+  stale: number;
+  running: boolean;
+  provider: string;
+}
+
+export type Localized = { en: string; hi?: string; or?: string };
+
+export interface ScenarioOption extends Localized {
+  flag?: "red" | "orange" | "yellow";
+  why?: string;
+  complex?: boolean;
+}
+
+export interface ScenarioQuestion {
+  qid: string;
+  q: Localized;
+  options: ScenarioOption[];
+}
+
+export interface Scenario {
+  key: string;
+  code: string;
+  icon: string;
+  label: Localized;
+  category: PatientCategory;
+  condition?: string;
+  departments: string[];
+  high_complexity?: boolean;
+  ages?: [number, number];
+  sex?: "F" | "M";
+  questions: ScenarioQuestion[];
+}
+
+export interface FacilityChoice {
+  id: string;
+  name: string;
+  type: string;
+  district: string;
+  state: string;
+  distance_km: number | null;
+  doctors_on_duty: number;
+  waiting: number;
+  in_home_district: boolean;
+}
+
+export interface SyncResult {
+  client_ref: string;
+  status: "created" | "duplicate" | "error";
+  encounter_id?: string | null;
+  token?: string | null;
+  patient_id?: string | null;
+  patient_code?: string | null;
+  detail?: string | null;
+}
 
 /** Front-desk view of today's tokens — no clinical content. */
 export interface TokenBoardItem {
@@ -581,6 +740,16 @@ export interface QueueItem {
   escalation_due_at: string | null;
   vitals_recorded?: boolean;
   observation_count?: number;
+  department_code?: string | null;
+  department_name?: string | null;
+  assigned_doctor_id?: string | null;
+  assigned_doctor_name?: string | null;
+  assigned_nurse_id?: string | null;
+  assigned_nurse_name?: string | null;
+  is_referral?: boolean;
+  high_complexity?: boolean;
+  summary_status?: "ready" | "pending" | "stale" | "none";
+  summary_short?: string | null;
 }
 
 export interface Escalation {
@@ -610,7 +779,19 @@ export interface Referral {
   transport: "self" | "ambulance_108" | "facility_vehicle";
   created_by: string;
   created_at: string;
-  status: "draft" | "sent" | "received";
+  status: "draft" | "sent" | "received" | "accepted" | "declined";
+  /** Referral ID printed on the letter (REF-XXXXXX); the receiving facility opens it with this. */
+  code?: string | null;
+  from_facility_id?: string | null;
+  from_facility_name?: string | null;
+  to_facility_id?: string | null;
+  to_facility_name?: string | null;
+  to_department_code?: string | null;
+  patient_code?: string | null;
+  urgency?: Urgency | null;
+  accepted_encounter_id?: string | null;
+  accepted_by?: string | null;
+  accepted_at?: string | null;
 }
 
 export type AuditAction =

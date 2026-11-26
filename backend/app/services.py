@@ -28,16 +28,39 @@ def now() -> datetime:
 
 def escalate_after(urgency: str) -> int | None:
     s = get_settings()
-    return {"red": s.escalate_red_min, "yellow": s.escalate_yellow_min}.get(urgency)
+    return {"red": s.escalate_red_min, "orange": s.escalate_orange_min, "yellow": s.escalate_yellow_min}.get(urgency)
 
 
 def next_patient_code(db: Session) -> str:
-    n = db.scalar(select(func.count(Patient.id))) or 0
+    """JVA-P001, JVA-P002 … from an atomic counter (safe across API instances); skips codes already taken."""
+    from .counters import next_value
+
     while True:
-        n += 1
+        n = next_value(db, "patient_code", lambda: db.scalar(select(func.count(Patient.id))) or 0)
         code = f"JVA-P{n:03d}"
         if not db.scalar(select(Patient.id).where(Patient.code == code)):
             return code
+
+
+def visible_patients(facility_id: str):
+    """SQL condition: patients a facility's staff may find — registered there, seen there, or on the roster of the
+    organisation that runs it. Anyone else needs the patient ID *and* the phone number (see by-code look-up)."""
+    from sqlalchemy import or_
+
+    from .models import Facility as F
+
+    org = select(F.organisation_id).where(F.id == facility_id, F.organisation_id.is_not(None)).scalar_subquery()
+    return or_(
+        Patient.registered_facility_id == facility_id,
+        Patient.id.in_(select(Encounter.patient_id).where(Encounter.facility_id == facility_id)),
+        Patient.organisation_id == org,
+    )
+
+
+def patient_visible(db: Session, user: User, p: Patient) -> bool:
+    if not user.facility_id:
+        return False
+    return bool(db.scalar(select(Patient.id).where(Patient.id == p.id, visible_patients(user.facility_id))))
 
 
 def own_patient(db: Session, user: User) -> Patient | None:
@@ -53,9 +76,11 @@ def local_day(d: datetime) -> str:
 
 
 def next_token(db: Session, facility_id: str, day: str) -> str:
-    """Daily running number per facility: T-001, T-002 … (resets at local midnight)."""
-    n = db.scalar(select(func.count(Encounter.id)).where(Encounter.facility_id == facility_id, Encounter.token_date == day)) or 0
-    return f"T-{n + 1:03d}"
+    """Daily running number per facility: T-001, T-002 … (resets at local midnight). Atomic across instances."""
+    from .counters import next_value
+
+    n = next_value(db, f"token:{facility_id}:{day}", lambda: db.scalar(select(func.count(Encounter.id)).where(Encounter.facility_id == facility_id, Encounter.token_date == day)) or 0)
+    return f"T-{n:03d}"
 
 
 def create_encounter(db: Session, intake: dict, patient: Patient, created: datetime | None = None, channel: str = "staff_kiosk") -> Encounter:
@@ -65,8 +90,9 @@ def create_encounter(db: Session, intake: dict, patient: Patient, created: datet
 
 def _create_encounter(db: Session, intake: dict, patient: Patient, created: datetime | None, channel: str) -> Encounter:
     created = created or now()
+    # Earlier visits at this facility only: another facility's notes are not shared without a referral.
     history = list(
-        db.scalars(select(Encounter).where(Encounter.patient_id == patient.id).order_by(Encounter.created_at.desc()))
+        db.scalars(select(Encounter).where(Encounter.patient_id == patient.id, Encounter.facility_id == intake["facility_id"]).order_by(Encounter.created_at.desc()))
     )
     files = [f for f in (db.get(FileObject, fid) for fid in intake.get("file_ids", [])) if f]
     urgency, hits = evaluate(intake, patient.age)
@@ -101,8 +127,16 @@ def _create_encounter(db: Session, intake: dict, patient: Patient, created: date
     db.add(enc)
     db.flush()
     for f in files:
-        f.encounter_id = enc.id
+        f.encounter_id, f.facility_id = enc.id, enc.facility_id
+    from .routing import route
+
+    route(db, enc)
     return enc
+
+
+def bump(e: Encounter) -> None:
+    """The clinical record changed: AI summaries made from the older version become stale."""
+    e.source_version = (e.source_version or 1) + 1
 
 
 def record_observations(db: Session, e: Encounter, user: User, vitals: dict, note: str) -> None:
@@ -113,7 +147,7 @@ def record_observations(db: Session, e: Encounter, user: User, vitals: dict, not
         intake["vitals"] = {**(intake.get("vitals") or {}), **vitals}
     e.intake = intake
     urgency, hits = evaluate(intake, e.patient.age)
-    history = [x for x in db.scalars(select(Encounter).where(Encounter.patient_id == e.patient_id).order_by(Encounter.created_at.desc())) if x.id != e.id]
+    history = [x for x in db.scalars(select(Encounter).where(Encounter.patient_id == e.patient_id, Encounter.facility_id == e.facility_id).order_by(Encounter.created_at.desc())) if x.id != e.id]
     files = [f for f in (db.get(FileObject, fid) for fid in intake.get("file_ids", [])) if f]
     consent = db.get(Consent, intake["consent_id"]) if intake.get("consent_id") else None
     old = dict(e.note or {})
@@ -124,6 +158,7 @@ def record_observations(db: Session, e: Encounter, user: User, vitals: dict, not
     obs.append({"by": user.name, "role": user.role, "at": now().isoformat(), "vitals": vitals, "note": note or None})
     new["observations"] = obs
     e.note = new
+    bump(e)
     e.rules_urgency = urgency
     if e.urgency_source == "rules" and urgency != e.urgency:
         e.urgency = urgency
@@ -154,7 +189,12 @@ def encounter_out(e: Encounter, viewer: User) -> EncounterOut:
         channel=e.channel,
         worker=_worker_info(e) if viewer.role not in ("patient", "kiosk") else None,
         consent=ConsentOut.model_validate(e.consent) if e.consent else None,
+        source_version=e.source_version or 1,
+        treatment=e.treatment,
+        assigned_at=aware(e.assigned_at),
     )
+    if viewer.role not in ("patient", "kiosk"):
+        _attach_routing(e, out)
     if viewer.role in ("patient", "kiosk"):
         # Health outputs stay reviewer-facing: no urgency, no AI note, no override.
         out.urgency = None
@@ -164,6 +204,37 @@ def encounter_out(e: Encounter, viewer: User) -> EncounterOut:
         out.specialist_required = None
         out.referral_needed = None
     return out
+
+
+def _attach_routing(e: Encounter, out: EncounterOut) -> None:
+    """Department, assigned staff, incoming referral, AI summary — for staff views."""
+    from sqlalchemy.orm import object_session
+
+    from .models import Department, Referral
+    from .schemas import DepartmentOut
+    from .summaries import latest_out
+    from .triage.scenarios import high_complexity
+
+    db = object_session(e)
+    if db is None:
+        return
+    if e.department_id:
+        d = db.get(Department, e.department_id)
+        out.department = DepartmentOut.model_validate(d) if d else None
+    for attr in ("doctor", "nurse"):
+        uid = getattr(e, f"assigned_{attr}_id")
+        if uid:
+            u = db.get(User, uid)
+            setattr(out, f"assigned_{attr}_id", uid)
+            setattr(out, f"assigned_{attr}_name", u.name if u else None)
+    if e.referral_in_id:
+        r = db.get(Referral, e.referral_in_id)
+        if r:
+            from .routers.referral_views import referral_out
+
+            out.referral_in = referral_out(db, r)
+    out.ai_summary = latest_out(db, e)
+    out.high_complexity = high_complexity(e.intake or {})
 
 
 def _worker_info(e: Encounter) -> WorkerInfo | None:
@@ -183,7 +254,16 @@ def _worker_info(e: Encounter) -> WorkerInfo | None:
     )
 
 
-def load_encounter(db: Session, eid: str, user: User, *, clinical: bool = True) -> Encounter:
+def referred_to(db: Session, e: Encounter, facility_id: str | None) -> bool:
+    """True when this visit's referral was accepted by `facility_id` (its doctors may read the referring note)."""
+    from .models import Referral
+
+    if not facility_id:
+        return False
+    return bool(db.scalar(select(Referral.id).where(Referral.encounter_id == e.id, Referral.to_facility_id == facility_id, Referral.status == "accepted").limit(1)))
+
+
+def load_encounter(db: Session, eid: str, user: User, *, clinical: bool = True, read_only: bool = False) -> Encounter:
     if clinical and (user.role in ADMIN_ROLES or user.role in ("employer", "kiosk")):
         raise HTTPException(403, "This role cannot read clinical notes")
     e = db.get(Encounter, eid)
@@ -193,11 +273,13 @@ def load_encounter(db: Session, eid: str, user: User, *, clinical: bool = True) 
         mine = own_patient(db, user)
         if not mine or mine.id != e.patient_id:
             raise HTTPException(403, "Not your record")
-    elif user.facility_id and e.facility_id != user.facility_id:
-        raise HTTPException(403, "Encounter belongs to another facility")
+    elif not user.facility_id or e.facility_id != user.facility_id:
+        if not (read_only and referred_to(db, e, user.facility_id)):
+            raise HTTPException(403, "Encounter belongs to another facility")
     return e
 
 
+URGENCY_WORD = {"red": "critical", "orange": "urgent", "yellow": "semi-urgent", "green": "non-urgent"}
 _escalation_lock = threading.Lock()
 
 
@@ -220,7 +302,7 @@ def _auto_escalate(db: Session) -> None:
             continue
         if db.scalar(select(Escalation.id).where(Escalation.encounter_id == e.id)):
             continue
-        reason = f"Unreviewed {'critical' if e.urgency == 'red' else 'semi-urgent'} case past {escalate_after(e.urgency)} min"
+        reason = f"Unreviewed {URGENCY_WORD.get(e.urgency, e.urgency)} case past {escalate_after(e.urgency)} min"
         db.add(Escalation(encounter_id=e.id, raised_by="Escalation timer", raised_at=aware(e.escalation_due_at), to_role="senior_mo", reason=reason, auto=True))
         e.status = "escalated"
         audit.record(db, None, "ESCALATE", "encounter", e.id, reason, e.patient.code, e.facility_id)

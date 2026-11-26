@@ -55,10 +55,18 @@ class Settings(BaseSettings):
     max_upload_mb: int = 8
     retention_hours_audio: int = 24
     retention_hours_image: int = 72
-    retention_hours_report: int = 720  # 30 days, so reports travel with referrals
+    retention_hours_report: int = 2160  # 90 days: reports travel with referrals and are reused on later visits
     directory_autoload: bool = True  # load directory_data/ snapshot into an empty facility_directory at start-up
 
+    # Doctor-queue summaries. "template" (deterministic, free, no data leaves the server) or "anthropic"
+    # (Claude, batches of `summary_batch_size`; needs JEEVIA_ANTHROPIC_API_KEY). Never sets urgency.
+    summary_provider: str = "template"
+    anthropic_api_key: str | None = None
+    summary_model: str = "claude-opus-5-5"
+    summary_batch_size: int = 20
+
     escalate_red_min: int = 15
+    escalate_orange_min: int = 30
     escalate_yellow_min: int = 60
 
     # Kiosk submissions by staff must come from a device bound to their facility.
@@ -69,6 +77,10 @@ class Settings(BaseSettings):
     # Public base URL of the web app, used to build kiosk links.
     web_base_url: str = "http://localhost:3000"
     timezone: str = "Asia/Kolkata"
+    # How to find the caller's address for per-network limits. "last": the right-most X-Forwarded-For entry (the
+    # one our own proxy appended; clients cannot forge it), "first": left-most (only behind a proxy that strips
+    # incoming values), "direct": the socket peer, or the name of a header the proxy sets (e.g. "cf-connecting-ip").
+    client_ip_strategy: str = "last"
     seed_demo: bool = True
     log_level: str = "INFO"
 

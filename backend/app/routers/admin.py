@@ -21,7 +21,7 @@ Auditor = Annotated[User, Depends(require("supervisor", "doctor"))]
 
 @router.get("/audit", response_model=list[AuditOut])
 def list_audit(user: Auditor, db: DB, action: str | None = None, q: str | None = None, limit: int = 500):
-    stmt = select(AuditEvent).where(or_(AuditEvent.facility_id == user.facility_id, AuditEvent.facility_id.is_(None))).order_by(AuditEvent.id.desc()).limit(min(limit, 2000))
+    stmt = select(AuditEvent).where(AuditEvent.facility_id == user.facility_id).order_by(AuditEvent.id.desc()).limit(min(limit, 2000))
     if action:
         stmt = stmt.where(AuditEvent.action == action)
     if q:
@@ -42,7 +42,7 @@ def export_audit(user: Auditor, db: DB):
     buf = io.StringIO()
     w = csv.writer(buf, quoting=csv.QUOTE_ALL)
     w.writerow(["id", "ts", "actor", "role", "action", "resource", "patient", "detail", "prev_hash", "hash"])
-    for a in db.scalars(select(AuditEvent).where(or_(AuditEvent.facility_id == user.facility_id, AuditEvent.facility_id.is_(None))).order_by(AuditEvent.id)):
+    for a in db.scalars(select(AuditEvent).where(AuditEvent.facility_id == user.facility_id).order_by(AuditEvent.id)):
         w.writerow([a.id, a.ts.isoformat(), a.actor_name, a.actor_role, a.action, f"{a.resource_type}:{a.resource_id or ''}", a.patient_code or "", a.detail, a.prev_hash, a.hash])
     return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="jeevia-audit-log.csv"'})
 
@@ -50,7 +50,7 @@ def export_audit(user: Auditor, db: DB):
 @router.get("/retention", response_model=RetentionOut)
 def retention(user: Annotated[User, Depends(require("supervisor"))], db: DB):
     t = now()
-    files = list(db.scalars(select(FileObject).order_by(FileObject.expires_at)))
+    files = list(db.scalars(select(FileObject).where(FileObject.facility_id == user.facility_id).order_by(FileObject.expires_at)))
     return RetentionOut(
         policy_hours={k: storage.retention_hours(k) for k in ("audio", "image", "report")},
         active=sum(1 for f in files if not f.purged_at and f.expires_at > t),

@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from .. import audit
 from ..models import Device, Encounter, Escalation, Facility, Referral, User
-from ..schemas import ADMIN_ROLES, STAFF_ROLES, DeviceIn, DutyIn, DeviceOut, FacilityOut, FacilityPatch, FacilityStats, UserOut, UserPatch
+from ..schemas import ADMIN_ROLES, STAFF_ROLES, ApprovalIn, DeviceIn, DutyIn, DeviceOut, FacilityOut, FacilityPatch, FacilityStats, UserOut, UserPatch
 from ..security import DB, CurrentUser, require
 from ..services import auto_escalate, aware, now
 from .auth import user_out
@@ -55,21 +55,33 @@ def update_facility(fid: str, body: FacilityPatch, user: Supervisor, db: DB):
 
 @router.get("/facilities/{fid}/stats", response_model=FacilityStats)
 def facility_stats(fid: str, user: CurrentUser, db: DB):
+    """Today's counts (local day), computed in the database so it stays fast as records grow."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from sqlalchemy import func
+
+    from ..config import get_settings
+    from ..routing import ACTIVE
+
     if user.role not in STAFF_ROLES or user.facility_id != fid:
         raise HTTPException(403, "Not allowed")
     auto_escalate(db)
-    start = now().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(hours=6)
-    today = [e for e in db.scalars(select(Encounter).where(Encounter.facility_id == fid)) if aware(e.created_at) >= start]
-    waiting = [e for e in today if e.status in ("queued", "escalated")]
-    ids = {e.id for e in today}
+    tz = ZoneInfo(get_settings().timezone)
+    start = datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0)
+    today = (Encounter.facility_id == fid) & (Encounter.created_at >= start)
+    by = dict(db.execute(select(Encounter.urgency, func.count(Encounter.id)).where(today).group_by(Encounter.urgency)).all())
+    waiting = list(db.scalars(select(Encounter.created_at).where(Encounter.facility_id == fid, Encounter.status.in_(("queued", "escalated", "in_review")))))
+    t = now()
+    offline = sum(1 for i in db.scalars(select(Encounter.intake).where(today)) if (i or {}).get("captured_offline"))
     return FacilityStats(
         facility_id=fid,
-        today_total=len(today),
-        by_urgency={u: sum(1 for e in today if e.urgency == u) for u in ("red", "yellow", "green")},
-        avg_wait_minutes=round(sum((now() - aware(e.created_at)).total_seconds() / 60 for e in waiting) / len(waiting)) if waiting else 0,
-        open_escalations=sum(1 for x in db.scalars(select(Escalation).where(Escalation.status == "open")) if x.encounter_id in ids),
-        referrals_today=sum(1 for r in db.scalars(select(Referral)) if r.encounter_id in ids),
-        offline_synced_today=sum(1 for e in today if (e.intake or {}).get("captured_offline")),
+        today_total=sum(by.values()),
+        by_urgency={u: by.get(u, 0) for u in ("red", "orange", "yellow", "green")},
+        avg_wait_minutes=round(sum((t - aware(c)).total_seconds() / 60 for c in waiting) / len(waiting)) if waiting else 0,
+        open_escalations=db.scalar(select(func.count(Escalation.id)).join(Encounter).where(Encounter.facility_id == fid, Escalation.status == "open")) or 0,
+        referrals_today=db.scalar(select(func.count(Referral.id)).join(Encounter).where(today)) or 0,
+        offline_synced_today=offline,
     )
 
 
@@ -118,6 +130,27 @@ def update_user(uid: str, body: UserPatch, user: Annotated[User, Depends(require
     if body.is_active is not None and body.is_active != u.is_active:
         changes.append("reactivated" if body.is_active else "deactivated")
         u.is_active = body.is_active
+        if not body.is_active and u.role in ("doctor", "nurse"):
+            from .. import routing
+
+            db.flush()
+            routing.reroute_from(db, u, "Account deactivated")
+    patch = body.model_dump(exclude_unset=True)
+    if "department_id" in patch:
+        from ..models import Department
+
+        dep = db.get(Department, body.department_id) if body.department_id else None
+        if body.department_id and (not dep or dep.facility_id != user.facility_id):
+            raise HTTPException(422, "Unknown department")
+        if u.department_id != body.department_id:
+            u.department_id = body.department_id
+            changes.append(f"department → {dep.name if dep else 'none'}")
+    for k in ("shift_start", "shift_end"):
+        if k in patch:
+            v = patch[k] or None
+            if getattr(u, k) != v:
+                setattr(u, k, v)
+                changes.append(f"{k.replace('_', ' ')} {v or 'cleared'}")
     audit.record(db, user, "UPDATE", "user", u.id, f"Staff {u.name}: {', '.join(changes) or 'no changes'}")
     return user_out(db, u)
 
@@ -132,12 +165,33 @@ def reset_staff_pin(uid: str, user: Annotated[User, Depends(require("supervisor"
     audit.record(db, user, "UPDATE", "user", u.id, f"PIN reset for {u.name}; a new PIN is required at next sign-in")
 
 
+def decide_approval(db, approver: User, u: User, approve: bool) -> UserOut:
+    """Approve or decline a staff member's request to join a workplace."""
+    if u.approval_status == "approved" and approve:
+        return user_out(db, u)
+    u.approval_status = "approved" if approve else "rejected"
+    u.approved_by, u.approved_at = approver.name, now()
+    fac = db.get(Facility, u.facility_id) if u.facility_id else None
+    where = fac.name if fac else "the workplace"
+    audit.record(db, approver, "UPDATE", "user", u.id, f"{u.name} ({u.role}) {'approved to work at' if approve else 'declined at'} {where}", facility_id=u.facility_id)
+    return user_out(db, u)
+
+
+@router.post("/users/{uid}/approval", response_model=UserOut)
+def approve_staff(uid: str, body: ApprovalIn, user: Annotated[User, Depends(require("supervisor"))], db: DB):
+    """Supervisor: let a new doctor, nurse, receptionist or supervisor start work here (or decline them)."""
+    u = db.get(User, uid)
+    if not u or u.facility_id != user.facility_id or u.role not in STAFF_ROLES or u.id == user.id:
+        raise HTTPException(404, "Staff member not found")
+    return decide_approval(db, user, u, body.approve)
+
+
 @router.get("/users", response_model=list[UserOut])
 def list_users(user: Admin, db: DB):
     """Supervisor: every staff account. Front desk: the doctors and nurses (for duty and time management)."""
     q = select(User).where(User.facility_id == user.facility_id, User.role.in_(STAFF_ROLES)).order_by(User.name)
     if user.role != "supervisor":
-        q = q.where(User.role.in_(("doctor", "nurse")))
+        q = q.where(User.role.in_(("doctor", "nurse")), User.approval_status == "approved")
     return [user_out(db, u) for u in list(db.scalars(q))]
 
 
@@ -145,9 +199,13 @@ def list_users(user: Admin, db: DB):
 def set_duty(uid: str, body: DutyIn, user: Admin, db: DB):
     """Front desk / supervisor: mark a doctor or nurse on or off duty."""
     u = db.get(User, uid)
-    if not u or u.facility_id != user.facility_id or u.role not in ("doctor", "nurse"):
+    if not u or u.facility_id != user.facility_id or u.role not in ("doctor", "nurse") or u.approval_status != "approved":
         raise HTTPException(404, "Doctor or nurse not found")
     if u.on_duty != body.on_duty:
+        from .. import routing
+
         u.on_duty, u.duty_changed_at = body.on_duty, now()
-        audit.record(db, user, "UPDATE", "user", u.id, f"{u.name} marked {'on' if body.on_duty else 'off'} duty")
+        db.flush()
+        moved = routing.reroute_from(db, u, "Went off duty") if not body.on_duty else routing.fill_unassigned(db, u.facility_id)
+        audit.record(db, user, "UPDATE", "user", u.id, f"{u.name} marked {'on' if body.on_duty else 'off'} duty; {moved} patient(s) {'handed over' if not body.on_duty else 'assigned'}")
     return user_out(db, u)

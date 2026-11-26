@@ -12,7 +12,7 @@ import { langByCode } from "@/lib/i18n/languages";
 export function UrgencyBadge({ u, size = "md" }: { u: Urgency | null; size?: "sm" | "md" | "lg" }) {
   const { tr } = usePrefs();
   if (!u) return null;
-  const cls = { red: "bg-crit text-white", yellow: "bg-amber-400 text-ink", green: "bg-rout text-white" }[u];
+  const cls = { red: "bg-crit text-white", orange: "bg-orange-500 text-white", yellow: "bg-amber-400 text-ink", green: "bg-rout text-white" }[u];
   const sz = { sm: "px-1.5 py-0.5 text-[10px]", md: "px-2 py-0.5 text-xs", lg: "px-3 py-1 text-sm" }[size];
   return (
     <span className={cx("inline-flex items-center gap-1 rounded-md font-bold tracking-wide uppercase", cls, sz)}>
@@ -23,7 +23,7 @@ export function UrgencyBadge({ u, size = "md" }: { u: Urgency | null; size?: "sm
 }
 
 export function urgencyBar(u: Urgency | null) {
-  return u === "red" ? "bg-crit" : u === "yellow" ? "bg-amber-400" : u === "green" ? "bg-rout" : "bg-line";
+  return u === "red" ? "bg-crit" : u === "orange" ? "bg-orange-500" : u === "yellow" ? "bg-amber-400" : u === "green" ? "bg-rout" : "bg-line";
 }
 
 function FlagIcon({ s }: { s: Flag["severity"] }) {

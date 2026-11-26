@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/layout/app-shell";
 import { Badge, Button, Card, CardHeader, Empty, ErrorNote, Input, Spinner } from "@/components/ui";
 import type { Encounter, Patient, PatientCandidate } from "@/lib/types";
 import { UrgencyBadge } from "@/components/triage/note";
+import { ConfirmPhone, needsPhone } from "@/components/triage/confirm-phone";
 import { timeAgo, fmtDate } from "@/lib/hooks";
 import { langByCode } from "@/lib/i18n/languages";
 import { useSession, usePrefs } from "@/components/providers";
@@ -75,6 +76,7 @@ export default function LookupPage() {
   const [history, setHistory] = useState<Encounter[] | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [askPhone, setAskPhone] = useState<string | null>(null);
 
   const open = async (p: Patient) => {
     setPatient(p);
@@ -91,12 +93,18 @@ export default function LookupPage() {
     if (!v) return;
     setErr(null);
     setPatient(null);
+    setAskPhone(null);
     setBusy(true);
     try {
       const code = v.replace(/^jeevia:/i, "");
       if (/^jva-/i.test(code)) {
-        await open(await api.getPatientByCode(code));
         setCandidates(null);
+        try {
+          await open(await api.getPatientByCode(code));
+        } catch (e) {
+          if (!needsPhone(e)) throw e;
+          setAskPhone(code);
+        }
       } else {
         const c = await api.searchPatients(v);
         setCandidates(c);
@@ -136,6 +144,7 @@ export default function LookupPage() {
       )}
 
       {!!err && <div className="mt-4"><ErrorNote error={err} /></div>}
+      {askPhone && <ConfirmPhone code={askPhone} onFound={(p) => { setAskPhone(null); open(p); }} onCancel={() => setAskPhone(null)} />}
 
       {candidates && candidates.length > 1 && !patient && (
         <Card className="mt-4">

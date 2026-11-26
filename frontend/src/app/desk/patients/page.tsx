@@ -9,6 +9,7 @@ import { usePrefs } from "@/components/providers";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Badge, Button, Card, Empty, Input } from "@/components/ui";
 import { PatientEditModal } from "@/components/triage/patient-edit";
+import { ConfirmPhone, needsPhone } from "@/components/triage/confirm-phone";
 import { langByCode } from "@/lib/i18n/languages";
 import type { Patient, PatientCandidate } from "@/lib/types";
 
@@ -20,17 +21,21 @@ export default function DeskPatients() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [editing, setEditing] = useState<Patient | null>(null);
+  const [askPhone, setAskPhone] = useState<string | null>(null);
 
   async function search() {
     setErr(null);
     const term = q.trim();
     if (term.length < 3) return setErr(tr("Type at least 3 characters"));
+    setAskPhone(null);
     setBusy(true);
     try {
       setRows(/^jva-/i.test(term) ? [{ patient: await api.getPatientByCode(term.toUpperCase()), last_visit_at: null, match_reason: tr("Patient ID") }] : await api.searchPatients(term));
     } catch (e) {
-      setRows([]);
-      if (!(e instanceof ApiError && e.status === 404)) setErr(e instanceof Error ? e.message : tr("Search failed"));
+      setRows(null);
+      if (needsPhone(e)) setAskPhone(term.toUpperCase());
+      else if (e instanceof ApiError && e.status === 404) setRows([]);
+      else setErr(e instanceof Error ? tr(e.message) : tr("Search failed"));
     } finally {
       setBusy(false);
     }
@@ -65,6 +70,7 @@ export default function DeskPatients() {
         </form>
         {err && <p className="mt-2 text-sm text-crit">{err}</p>}
       </Card>
+      {askPhone && <ConfirmPhone code={askPhone} onFound={(p) => { setAskPhone(null); setRows([{ patient: p, last_visit_at: null, match_reason: tr("Patient ID") }]); }} onCancel={() => setAskPhone(null)} />}
       {rows && (
         <Card className="mt-4">
           {!rows.length ? (

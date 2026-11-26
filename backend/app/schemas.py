@@ -6,7 +6,7 @@ from typing import Any, Literal
 from pydantic import model_validator, BaseModel, ConfigDict, Field, field_validator
 
 Role = Literal["doctor", "nurse", "receptionist", "supervisor", "patient", "employer", "kiosk"]
-Urgency = Literal["red", "yellow", "green"]
+Urgency = Literal["red", "orange", "yellow", "green"]
 Category = Literal["normal", "maternal", "chronic"]
 FileKind = Literal["report", "image", "audio"]
 ExportFormat = Literal["pdf", "json", "csv", "fhir", "print"]
@@ -43,7 +43,20 @@ class UserOut(ORM):
     duty_changed_at: datetime | None = None
     email: str | None = None
     phone_verified: bool = True
+    approval_status: Literal["approved", "pending", "rejected"] = "approved"
+    approved_by: str | None = None
+    department_id: str | None = None
+    shift_start: str | None = None
+    shift_end: str | None = None
     created_at: datetime
+
+
+class LogoutIn(BaseModel):
+    refresh_token: str | None = None
+
+
+class ApprovalIn(BaseModel):
+    approve: bool
 
 
 class MePatch(BaseModel):
@@ -290,6 +303,9 @@ class PatientOut(ORM):
     organisation_id: str | None = None
     employee_code: str | None = None
     department: str | None = None
+    district: str | None = None
+    state: str | None = None
+    pincode: str | None = None
     created_at: datetime
 
 
@@ -374,6 +390,10 @@ class IntakeIn(BaseModel):
     severity: int | None = Field(default=None, ge=0, le=10)
     answers: list[IntakeAnswer] = []
     file_ids: list[str] = []
+    # Reports from this patient's earlier visits (last 90 days) to attach again instead of re-uploading.
+    reuse_file_ids: list[str] = Field(default=[], max_length=20)
+    # Pre-coded scenarios the patient chose (see app/triage/scenarios.yaml).
+    scenarios: list[str] = Field(default=[], max_length=6)
     vitals: Vitals | None = None
     maternal: Maternal | None = None
     chronic: Chronic | None = None
@@ -406,6 +426,17 @@ class EncounterOut(BaseModel):
     channel: str = "staff_kiosk"
     worker: "WorkerInfo | None" = None
     consent: ConsentOut | None = None
+    department: "DepartmentOut | None" = None
+    assigned_doctor_id: str | None = None
+    assigned_doctor_name: str | None = None
+    assigned_nurse_id: str | None = None
+    assigned_nurse_name: str | None = None
+    assigned_at: datetime | None = None
+    source_version: int = 1
+    referral_in: "ReferralOut | None" = None
+    treatment: dict[str, Any] | None = None
+    ai_summary: "SummaryOut | None" = None
+    high_complexity: bool = False
 
 
 class QueueItem(BaseModel):
@@ -428,6 +459,16 @@ class QueueItem(BaseModel):
     escalation_due_at: datetime | None
     vitals_recorded: bool = False
     observation_count: int = 0
+    department_code: str | None = None
+    department_name: str | None = None
+    assigned_doctor_id: str | None = None
+    assigned_doctor_name: str | None = None
+    assigned_nurse_id: str | None = None
+    assigned_nurse_name: str | None = None
+    is_referral: bool = False
+    high_complexity: bool = False
+    summary_status: Literal["ready", "pending", "stale", "none"] = "none"
+    summary_short: str | None = None
 
 
 class NotePatch(BaseModel):
@@ -479,6 +520,9 @@ class EscalationOut(BaseModel):
 
 
 class ReferralIn(BaseModel):
+    # A facility on Jeevia (it receives the referral by ID) or, for one outside the network, just its name.
+    to_facility_id: str | None = None
+    to_department_code: str | None = Field(default=None, max_length=8)
     destination: str = Field(min_length=2, max_length=300)
     specialty: str = Field(min_length=2, max_length=120)
     reason: str = Field(min_length=2, max_length=1000)
@@ -498,11 +542,159 @@ class ReferralOut(BaseModel):
     created_by: str
     created_at: datetime
     status: str
+    code: str | None = None
+    from_facility_id: str | None = None
+    from_facility_name: str | None = None
+    to_facility_id: str | None = None
+    to_facility_name: str | None = None
+    to_department_code: str | None = None
+    patient_code: str | None = None
+    urgency: str | None = None
+    accepted_encounter_id: str | None = None
+    accepted_by: str | None = None
+    accepted_at: datetime | None = None
+
+
+class ReferralAcceptIn(BaseModel):
+    department_code: str | None = Field(default=None, max_length=8)
 
 
 class UserPatch(BaseModel):
     role: Literal["doctor", "nurse", "receptionist", "supervisor"] | None = None
     is_active: bool | None = None
+    department_id: str | None = None
+    shift_start: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$|^$")
+    shift_end: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$|^$")
+
+
+class DepartmentOut(ORM):
+    id: str
+    facility_id: str
+    code: str
+    name: str
+    kind: str
+    active: bool
+
+
+class DepartmentIn(BaseModel):
+    code: str = Field(min_length=2, max_length=8, pattern=r"^[A-Z0-9]+$")
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+
+
+class DepartmentPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    active: bool | None = None
+
+
+class StaffLoad(BaseModel):
+    id: str
+    name: str
+    role: str
+    on_duty: bool
+    in_shift: bool
+    open_patients: int
+    weighted_load: int
+
+
+class DepartmentLoad(BaseModel):
+    department: DepartmentOut | None
+    waiting: dict[str, int]
+    doctors: list[StaffLoad]
+    nurses: list[StaffLoad]
+
+
+class AssignIn(BaseModel):
+    department_id: str | None = None
+    doctor_id: str | None = None
+    nurse_id: str | None = None
+    reason: str = Field(min_length=3, max_length=300)
+
+
+class AssignmentOut(ORM):
+    id: str
+    encounter_id: str
+    department_id: str | None
+    doctor_id: str | None
+    nurse_id: str | None
+    reason: str
+    by_name: str
+    auto: bool
+    created_at: datetime
+
+
+class TreatmentIn(BaseModel):
+    diagnosis: str | None = Field(default=None, max_length=1000)
+    treatment: str | None = Field(default=None, max_length=4000)
+    outcome: Literal["discharged", "admitted", "observation", "follow_up"]
+    stability: Literal["stable", "improving", "unstable", "critical"]
+    follow_up_on: str | None = Field(default=None, max_length=10)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class SummaryOut(BaseModel):
+    id: str
+    encounter_id: str
+    source_version: int
+    current: bool
+    short: str
+    bullets: list[dict[str, str]]
+    model: str
+    created_at: datetime
+
+
+class SummaryStatus(BaseModel):
+    ready: int
+    pending: int
+    stale: int
+    running: bool
+    provider: str
+
+
+class SummaryRunIn(BaseModel):
+    scope: Literal["mine", "facility"] = "mine"
+
+
+class PatientProfileIn(BaseModel):
+    district: str | None = Field(default=None, max_length=100)
+    state: str | None = Field(default=None, max_length=100)
+    pincode: str | None = Field(default=None, pattern=r"^\d{6}$")
+    village: str | None = Field(default=None, max_length=120)
+    age: int | None = Field(default=None, ge=0, le=120)
+    sex: Literal["F", "M", "O"] | None = None
+
+
+class FacilityChoice(BaseModel):
+    id: str
+    name: str
+    type: str
+    district: str
+    state: str
+    distance_km: float | None = None
+    doctors_on_duty: int
+    waiting: int
+    in_home_district: bool
+
+
+class SyncItem(BaseModel):
+    client_ref: str = Field(min_length=4, max_length=80)
+    new_patient: "PatientIn | None" = None
+    patient_id: str | None = None
+    consent: dict[str, Any]
+    intake: dict[str, Any]
+
+
+class SyncIn(BaseModel):
+    items: list[SyncItem] = Field(max_length=50)
+
+
+class SyncResult(BaseModel):
+    client_ref: str
+    status: Literal["created", "duplicate", "error"]
+    encounter_id: str | None = None
+    token: str | None = None
+    patient_id: str | None = None
+    patient_code: str | None = None
+    detail: str | None = None
 
 
 class DirectoryHit(BaseModel):
@@ -774,3 +966,4 @@ class CohortOut(ORM):
 
 EncounterOut.model_rebuild()
 ObservationIn.model_rebuild()
+SyncItem.model_rebuild()

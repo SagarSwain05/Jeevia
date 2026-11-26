@@ -19,9 +19,9 @@ def test_chest_pain_with_radiation_is_red():
     assert "ATP-CARD-01" in {h["rule_id"] for h in hits}
 
 
-def test_low_spo2_is_red_and_borderline_yellow():
+def test_low_spo2_is_red_and_borderline_orange():
     assert evaluate(intake(vitals={"spo2": 88}), 60)[0] == "red"
-    assert evaluate(intake(vitals={"spo2": 92}), 60)[0] == "yellow"
+    assert evaluate(intake(vitals={"spo2": 92}), 60)[0] == "orange"
 
 
 def test_imci_danger_sign_only_under_five():
@@ -47,3 +47,37 @@ def test_routine_default_and_determinism():
 def test_answers_feed_rules():
     u, _ = evaluate(intake(chief_complaint="chest pain", answers=[{"answer": "Yes — spreads to arm / jaw"}]), 50)
     assert u == "red"
+
+
+def test_four_levels():
+    assert evaluate(intake(chief_complaint="chest pain"), 50)[0] == "orange"
+    assert evaluate(intake(vitals={"bp_systolic": 165}), 50)[0] == "yellow"
+    assert evaluate(intake(chief_complaint="cough"), 50)[0] == "green"
+
+
+def test_hindi_and_odia_red_flags():
+    assert evaluate(intake(chief_complaint="बेहोश हो गया"), 40)[0] == "red"
+    assert evaluate(intake(chief_complaint="ସେ ଅଜ୍ଞାନ ହୋଇଗଲେ"), 40)[0] == "red"
+    assert evaluate(intake(chief_complaint="छाती में दर्द, बाँह तक जा रहा है"), 50)[0] == "red"
+    assert evaluate(intake(chief_complaint="saans phool rahi hai"), 50)[0] == "orange"
+    assert evaluate(intake(chief_complaint="ଜ୍ୱର", duration="5 ଦିନ"), 30)[0] == "yellow"
+
+
+def test_bleeding_without_false_alarms():
+    assert evaluate(intake(selected_symptoms=["Bleeding"]), 30)[0] == "yellow"
+    assert evaluate(intake(chief_complaint="blood pressure check"), 50)[0] == "green"
+    assert evaluate(intake(category="maternal", chief_complaint="खून की कमी"), 25)[0] == "green"
+    assert evaluate(intake(category="maternal", chief_complaint="खून आ रहा है"), 25)[0] == "red"
+
+
+def test_duration_numbers():
+    assert evaluate(intake(chief_complaint="fever", duration="10 days"), 30)[0] == "yellow"
+    assert evaluate(intake(chief_complaint="fever", duration="1-2 days"), 30)[0] == "green"
+
+
+def test_exact_answer_condition():
+    from app.triage.rules import Ctx, _cond
+
+    c = Ctx(text="", age=30, category="normal", vitals={}, severity=None, duration=None, scenarios=("fever",), answers={"q1": "Yes"})
+    assert _cond(c, {"answer": {"qid": "q1", "in": ["Yes"]}}) and _cond(c, {"scenario": "fever"})
+    assert not _cond(c, {"answer": {"qid": "q1", "in": ["No"]}})

@@ -6,7 +6,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, Response, Upl
 
 from .. import audit, storage
 from ..config import get_settings
-from ..models import Encounter, FileObject, User
+from ..models import Encounter, Facility, FileObject, User
 from ..schemas import ADMIN_ROLES, FileKind, FileOut
 from ..security import DB, CurrentUser, decode, file_token
 from ..services import now, own_patient
@@ -41,12 +41,23 @@ async def upload(
     data = await file.read(s.max_upload_mb * 1024 * 1024 + 1)
     if len(data) > s.max_upload_mb * 1024 * 1024:
         raise HTTPException(413, f"File too large (max {s.max_upload_mb} MB)")
+    if encounter_id:
+        # Adding a document to an existing visit: only the treating team at that facility, or the patient themself.
+        from ..services import load_encounter
+
+        load_encounter(db, encounter_id, user)
     boxes = None
     if sample_key:
         if sample_key not in SAMPLE_REPORTS:
             raise HTTPException(422, "Unknown sample report")
+        fac = db.get(Facility, user.facility_id) if user.facility_id else None
+        if not fac or fac.source != "sample":
+            raise HTTPException(422, "Sample reports are only available at the sample facility")
         boxes = render(sample_key, "")[1]
-    f = FileObject(filename=(file.filename or "upload")[:255], content_type=ctype, size=len(data), kind=kind, encounter_id=encounter_id, uploaded_by=user.id, expires_at=storage.expiry_for(kind), sample_key=sample_key, boxes=boxes)
+    fac_id = user.facility_id
+    if encounter_id:
+        fac_id = db.get(Encounter, encounter_id).facility_id
+    f = FileObject(filename=(file.filename or "upload")[:255], content_type=ctype, size=len(data), kind=kind, encounter_id=encounter_id, facility_id=fac_id, uploaded_by=user.id, expires_at=storage.expiry_for(kind), sample_key=sample_key, boxes=boxes)
     db.add(f)
     db.flush()
     try:

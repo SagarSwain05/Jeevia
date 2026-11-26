@@ -9,6 +9,8 @@ import { useAsync, timeAgo } from "@/lib/hooks";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Badge, Card, Empty, ErrorNote, Modal, Spinner } from "@/components/ui";
 import type { Referral } from "@/lib/types";
+import { Segmented } from "@/components/ui";
+import { IncomingReferrals } from "@/components/triage/incoming";
 
 const TRANSPORT = {
   ambulance_108: { label: "108 ambulance", icon: <Ambulance className="size-3" /> },
@@ -20,10 +22,14 @@ export default function ReferralsPage() {
   const { tr } = usePrefs();
   const { data, error, loading, reload } = useAsync(() => api.listReferrals(), []);
   const [view, setView] = useState<Referral | null>(null);
+  const [tab, setTab] = useState<"out" | "in">("out");
   return (
     <div className="mx-auto max-w-5xl">
       <PageHeader title={tr("Referrals")} subtitle={tr("Referral notes prepared from triage notes. Destinations follow the facility's specialist configuration.")} />
-      {error ? <ErrorNote error={error} onRetry={reload} /> : loading && !data ? <Spinner /> : !data?.length ? (
+      <div className="mb-4">
+        <Segmented value={tab} onChange={setTab} options={[{ value: "out", label: "Sent from here" }, { value: "in", label: "Incoming" }]} />
+      </div>
+      {tab === "in" ? <IncomingReferrals /> : error ? <ErrorNote error={error} onRetry={reload} /> : loading && !data ? <Spinner /> : !data?.length ? (
         <Card><Empty icon={<Send className="size-6" />} title={tr("No referrals yet")} body={tr("Open a case and choose “Referral note” to prepare one.")} /></Card>
       ) : (
         <Card>
@@ -38,7 +44,8 @@ export default function ReferralsPage() {
                   <p className="text-xs text-subtle">{tr("by")} {r.created_by} · {timeAgo(r.created_at)}</p>
                 </div>
                 <Badge>{TRANSPORT[r.transport].icon} {tr(TRANSPORT[r.transport].label)}</Badge>
-                <Badge tone="teal">{r.status}</Badge>
+                {r.code && <Badge>{r.code}</Badge>}
+                <Badge tone="teal">{tr(r.status)}</Badge>
                 <button className="text-sm font-semibold text-teal-700 hover:underline" onClick={() => setView(r)}>{tr("View note")}</button>
               </li>
             ))}

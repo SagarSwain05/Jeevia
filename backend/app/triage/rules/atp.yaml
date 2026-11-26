@@ -1,7 +1,11 @@
 # AIIMS Triage Protocol (adult) — deterministic urgency rules.
-# Urgency is ONLY ever assigned by these rules; the language model never sets or lowers it.
-# Condition keys: all / any (nested), text_any, age_gte, age_lt, category,
+# Urgency is ONLY ever assigned by these rules; no model ever sets or lowers it.
+# Levels: red = critical (immediate) · orange = urgent (seen within ~15–30 min)
+#         yellow = semi-urgent (~30–60 min) · green = non-urgent (routine)
+# Condition keys: all / any (nested), text_any, age_gte, age_lt, category, scenario, answer {qid, in},
 #                 vital_lt / vital_gte / vital_between {field, value|min|max}, severity_gte, duration_long
+# Keywords cover English, Hindi (Devanagari + common romanised Hinglish) and Odia, because patients type or
+# speak in their own language and nothing translates the text before these rules run.
 protocol: ATP
 rules:
   - id: ATP-CARD-01
@@ -10,22 +14,22 @@ rules:
     when:
       all:
         - age_gte: 12
-        - text_any: ["chest pain", "chest heaviness", "सीने"]
-        - text_any: ["arm", "jaw", "sweat", "radiat"]
+        - text_any: ["chest pain", "chest heaviness", "सीने", "छाती", "seene", "chhati", "chati", "ଛାତି"]
+        - text_any: ["arm", "jaw", "sweat", "radiat", "बांह", "बाँह", "हाथ", "जबड़", "पसीन", "pasina", "paseena", "ହାତ", "ଜହ୍ନ", "ଝାଳ"]
   - id: ATP-CARD-02
     description: Chest pain reported
-    urgency: yellow
+    urgency: orange
     when:
       all:
         - age_gte: 12
-        - text_any: ["chest pain", "chest heaviness", "सीने"]
+        - text_any: ["chest pain", "chest heaviness", "सीने", "छाती", "seene", "chhati", "chati", "ଛାତି"]
   - id: ATP-RESP-01
     description: SpO₂ below 90% on room air
     urgency: red
     when: { vital_lt: { field: spo2, value: 90 } }
   - id: ATP-RESP-02
     description: SpO₂ 90–93% on room air
-    urgency: yellow
+    urgency: orange
     when: { vital_between: { field: spo2, min: 90, max: 93 } }
   - id: ATP-RESP-03
     description: Respiratory rate ≥ 30/min
@@ -36,8 +40,8 @@ rules:
         - vital_gte: { field: resp_rate, value: 30 }
   - id: ATP-RESP-04
     description: Breathlessness reported
-    urgency: yellow
-    when: { text_any: ["breathless", "short of breath", "difficulty breathing", "सांस"] }
+    urgency: orange
+    when: { text_any: ["breathless", "short of breath", "difficulty breathing", "breathing difficulty", "सांस", "साँस", "दम फूल", "saans", "sans phool", "dam phool", "ଶ୍ୱାସ", "ନିଶ୍ୱାସ"] }
   - id: ATP-VITAL-01
     description: Systolic ≥ 180 or diastolic ≥ 120 mmHg
     urgency: red
@@ -66,18 +70,28 @@ rules:
   - id: ATP-NEURO-01
     description: Seizure, unconsciousness or one-sided weakness
     urgency: red
-    when: { text_any: ["seizure", "fits", "unconscious", "fainted", "slurred", "one side", "stroke", "convulsion"] }
+    when:
+      text_any: ["seizure", "fits", "unconscious", "fainted", "slurred", "one side", "stroke", "convulsion",
+                 "दौरा", "मिर्गी", "बेहोश", "लकवा", "बोल नहीं", "behosh", "mirgi", "lakwa", "laqwa",
+                 "ବେହୋସ", "ଅଜ୍ଞାନ", "ମୂର୍ଚ୍ଛା", "ପକ୍ଷାଘାତ", "ଚେତା ହରା", "ଝଟକା"]
   - id: ATP-BLEED-01
-    description: Heavy bleeding or vomiting blood
+    description: Heavy bleeding or vomiting / coughing blood
     urgency: red
-    when: { text_any: ["heavy bleeding", "vomiting blood", "blood in vomit", "coughing blood"] }
+    when:
+      text_any: ["heavy bleeding", "vomiting blood", "blood in vomit", "coughing blood", "बहुत खून", "खून की उल्टी", "खून की खांसी",
+                 "ज़्यादा खून", "ज्यादा खून", "khoon ki ulti", "bahut khoon", "ଅଧିକ ରକ୍ତ", "ରକ୍ତ ବାନ୍ତି"]
+  - id: ATP-BLEED-02
+    description: Bleeding reported
+    urgency: yellow
+    # "blood" alone is not enough ("blood pressure", "blood sugar"); Hindi/Odia phrases mean blood flowing.
+    when: { text_any: ["bleeding", "खून बह", "खून आ", "खून निकल", "रक्तस्राव", "khoon beh", "khoon aa", "khoon nikal", "ରକ୍ତ ବାହାରୁ", "ରକ୍ତସ୍ରାବ", "ରକ୍ତ ଝରୁ"] }
   - id: ATP-ENDO-01
     description: Blood glucose below 70 mg/dL
     urgency: red
     when: { vital_lt: { field: glucose, value: 70 } }
   - id: ATP-ENDO-02
     description: Blood glucose above 300 mg/dL
-    urgency: yellow
+    urgency: orange
     when: { vital_gte: { field: glucose, value: 300.01 } }
   - id: ATP-FEVER-01
     description: Temperature ≥ 103°F
@@ -88,18 +102,22 @@ rules:
     urgency: yellow
     when:
       all:
-        - text_any: ["fever", "बुखार", "ଜ୍ୱର"]
+        - text_any: ["fever", "बुखार", "ज्वर", "bukhar", "ଜ୍ୱର", "ଜର"]
         - duration_long: true
   - id: ATP-TRAUMA-01
     description: Injury, burn or fall
     urgency: yellow
-    when: { text_any: ["injury", "burn", "fall", "fracture", "cut ", "accident"] }
+    when: { text_any: ["injury", "burn", "fall", "fracture", "cut ", "accident", "चोट", "जला", "गिर", "दुर्घटना", "chot", "ଆଘାତ", "ପୋଡ଼ି", "ଖସି", "ଦୁର୍ଘଟଣା"] }
+  - id: ATP-TRAUMA-02
+    description: Head injury or fainting after an injury
+    urgency: orange
+    when: { text_any: ["head injury", "hit their head", "fainted / head injury", "सिर में चोट", "ମୁଣ୍ଡରେ ଆଘାତ"] }
   - id: ATP-ABD-01
     description: Severe abdominal pain
-    urgency: yellow
+    urgency: orange
     when:
       all:
-        - text_any: ["abdominal pain", "stomach pain", "pet dard"]
+        - text_any: ["abdominal pain", "stomach pain", "pet dard", "पेट दर्द", "पेट में दर्द", "ପେଟ ଯନ୍ତ୍ରଣା", "ପେଟ ବିନ୍ଧା"]
         - severity_gte: 7
   - id: ATP-PAIN-01
     description: Self-reported pain score 8 or above

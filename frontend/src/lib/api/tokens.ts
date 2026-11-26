@@ -31,11 +31,15 @@ function safeSet(key: string, value: string | null) {
 
 const memory = new Map<string, Tokens | null>();
 
-export function getTokens(): Tokens | null {
+/** `fresh` re-reads storage, picking up a session another tab refreshed. */
+export function getTokens(fresh = false): Tokens | null {
   const key = scopeKey();
-  if (memory.has(key)) return memory.get(key) ?? null;
+  if (!fresh && memory.has(key)) return memory.get(key) ?? null;
   const raw = safeGet(key);
-  if (!raw) return null;
+  if (!raw) {
+    if (fresh) memory.delete(key);
+    return fresh ? null : (memory.get(key) ?? null);
+  }
   try {
     const t = JSON.parse(raw) as Tokens;
     memory.set(key, t);

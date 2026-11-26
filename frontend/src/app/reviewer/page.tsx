@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { RefreshCw, Search, Baby, HeartPulse, Timer, AlertTriangle, WifiOff, Inbox } from "lucide-react";
+import { RefreshCw, Search, Baby, HeartPulse, Timer, AlertTriangle, WifiOff, Inbox, Sparkles, ArrowDownToLine, FileStack } from "lucide-react";
+import { SummaryBar } from "@/components/triage/summary";
 import { api } from "@/lib/api";
 import { useAsync, useNow, fmtWait } from "@/lib/hooks";
 import { useSession, usePrefs } from "@/components/providers";
@@ -30,7 +31,8 @@ export default function QueuePage() {
   const { tr } = usePrefs();
   const { user } = useSession();
   const fid = user!.facility_id!;
-  const { data, error, loading, reload } = useAsync(() => api.queue(fid), [fid], { pollMs: 15_000 });
+  const [scope, setScope] = useState<"mine" | "all">("mine");
+  const { data, error, loading, reload } = useAsync(() => api.queue(fid, { mine: scope === "mine" }), [fid, scope], { pollMs: 15_000 });
   const now = useNow(1000);
   const [filter, setFilter] = useState<"all" | Urgency>("all");
   const [q, setQ] = useState("");
@@ -55,23 +57,35 @@ export default function QueuePage() {
         }
       />
 
-      <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-5">
         <Stat label={tr("Critical")} value={count("red")} tone="crit" hint={tr("Immediate")} />
+        <Stat label={tr("Urgent")} value={count("orange")} tone="urg" hint={tr("Within 15–30 min")} />
         <Stat label={tr("Semi-urgent")} value={count("yellow")} tone="semi" hint={tr("Within 30–60 min")} />
-        <Stat label={tr("Routine")} value={count("green")} tone="rout" hint={tr("Standard OPD order")} />
+        <Stat label={tr("Non-urgent")} value={count("green")} tone="rout" hint={tr("Routine, over 60 min")} />
         <Stat label={tr("Avg. wait")} value={fmtWait(avgWait)} hint={tr("{n} waiting", { n: data?.length ?? 0 })} />
       </div>
 
+      <SummaryBar scope={scope === "mine" ? "mine" : "facility"} onDone={reload} />
+
       <Card>
         <div className="flex flex-wrap items-center gap-3 border-b border-line p-3">
+          <Segmented
+            value={scope}
+            onChange={setScope}
+            options={[
+              { value: "mine", label: "My patients" },
+              { value: "all", label: "Whole facility" },
+            ]}
+          />
           <Segmented
             value={filter}
             onChange={setFilter}
             options={[
               { value: "all", label: "All", count: data?.length },
               { value: "red", label: "Critical", count: count("red") },
+              { value: "orange", label: "Urgent", count: count("orange") },
               { value: "yellow", label: "Semi-urgent", count: count("yellow") },
-              { value: "green", label: "Routine", count: count("green") },
+              { value: "green", label: "Non-urgent", count: count("green") },
             ]}
           />
           <div className="relative ml-auto w-full sm:w-64">
@@ -87,7 +101,11 @@ export default function QueuePage() {
         ) : loading && !data ? (
           <Spinner label={tr("Loading queue…")} />
         ) : items.length === 0 ? (
-          <Empty icon={<Inbox className="size-6" />} title={tr("No patients waiting")} body={tr("New intakes from the kiosk appear here automatically.")} />
+          <Empty
+            icon={<Inbox className="size-6" />}
+            title={tr("No patients waiting")}
+            body={scope === "mine" ? tr("Patients are assigned to you automatically when you are on duty. Switch to Whole facility to see everyone.") : tr("New intakes from the kiosk appear here automatically.")}
+          />
         ) : (
           <ul className="divide-y divide-line">
             {items.map((i: QueueItem, idx) => (
@@ -109,12 +127,24 @@ export default function QueuePage() {
                       {i.category === "maternal" && <Badge tone="coral"><Baby className="size-3" /> {tr("Maternal")}</Badge>}
                       {i.category === "chronic" && <Badge tone="teal"><HeartPulse className="size-3" /> {tr("Chronic")}</Badge>}
                       {i.status === "in_review" && <Badge tone="info">{tr("In review")}</Badge>}
+                      {i.status === "in_consultation" && <Badge tone="info">{tr("In consultation")}</Badge>}
+                      {i.status === "observation" && <Badge tone="semi">{tr("Under observation")}</Badge>}
+                      {i.is_referral && <Badge tone="teal"><ArrowDownToLine className="size-3" /> {tr("Referral")}</Badge>}
+                      {i.high_complexity && <Badge tone="urg"><FileStack className="size-3" /> {tr("Complex — review all reports")}</Badge>}
                     </div>
                     <p className="mt-0.5 truncate text-sm text-ink-2">{tr(i.chief_complaint)}</p>
+                    {i.summary_short && (
+                      <p className={cx("mt-1 flex items-start gap-1 text-xs", i.summary_status === "stale" ? "text-subtle line-through decoration-1" : "text-muted")}>
+                        <Sparkles className="mt-0.5 size-3 shrink-0 text-teal-600" />
+                        <span className="line-clamp-2">{i.summary_short}</span>
+                      </p>
+                    )}
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       {i.flag_count > 0 && <Badge tone={i.urgency === "red" ? "crit" : "semi"}>{i.flag_count} {tr("flag")}{i.flag_count > 1 && "s"}</Badge>}
                       {i.needs_check_count > 0 && <Badge tone="semi">{i.needs_check_count} {tr("needs checking")}</Badge>}
                       <Badge>{tr(langByCode(i.language).name)}</Badge>
+                      {i.department_name && <Badge tone="info">{tr(i.department_name)}</Badge>}
+                      {scope === "all" && <Badge>{i.assigned_doctor_name ?? tr("No doctor yet")}</Badge>}
                     </div>
                   </div>
                   <div className="flex shrink-0 flex-col items-end justify-between gap-1.5">

@@ -7,28 +7,30 @@ rules:
     when:
       all:
         - age_lt: 5
-        - text_any: ["convulsion", "fits", "lethargic", "unable to drink", "not feeding", "vomits everything"]
+        - text_any: ["convulsion", "fits", "lethargic", "unable to drink", "not feeding", "vomits everything",
+                     "दौरा", "सुस्त", "पी नहीं", "दूध नहीं", "सब उल्टी", "sust", "ଝିମେଇ", "ପିଇ ପାରୁନି", "ଦୁଧ ପିଉନି", "ସବୁ ବାନ୍ତି"]
   - id: IMCI-RESP-01
     description: Fast breathing or chest indrawing
-    urgency: yellow
+    urgency: orange
     when:
       all:
         - age_lt: 5
         - any:
+            - all: [ { age_lt: 1 }, { vital_gte: { field: resp_rate, value: 50 } } ]
             - vital_gte: { field: resp_rate, value: 40 }
-            - text_any: ["chest indrawing", "fast breathing"]
+            - text_any: ["chest indrawing", "fast breathing", "तेज़ सांस", "तेज सांस", "पसली चल", "ଜୋରରେ ନିଶ୍ୱାସ", "ଛାତି ଭିତରକୁ"]
   - id: IMCI-FEVER-01
     description: Fever in a child under 5
     urgency: yellow
     when:
       all:
         - age_lt: 5
-        - text_any: ["fever", "बुखार", "ଜ୍ୱର"]
+        - text_any: ["fever", "बुखार", "ज्वर", "bukhar", "ଜ୍ୱର", "ଜର"]
   - id: IMCI-DIARR-01
     description: Diarrhoea with signs of dehydration
-    urgency: yellow
+    urgency: orange
     when:
       all:
         - age_lt: 5
-        - text_any: ["diarrhoea", "diarrhea", "loose motion"]
-        - text_any: ["sunken", "dry mouth", "no urine"]
+        - text_any: ["diarrhoea", "diarrhea", "loose motion", "दस्त", "dast", "ପତଳା ଝାଡ଼ା", "ଝାଡ଼ା"]
+        - text_any: ["sunken", "dry mouth", "no urine", "धंसी", "सूखा मुंह", "सूखा मुँह", "पेशाब नहीं", "ଆଖି ପଶି", "ପାଟି ଶୁଖି", "ପରିସ୍ରା ହେଉନି"]

@@ -12,7 +12,7 @@ from . import mailer
 from .config import get_settings
 from .db import SessionLocal, engine, init_db
 from .observability import RequestContextMiddleware, metrics_endpoint, setup_logging
-from .routers import admin, auth, directory as directory_router, encounters, facilities, files, kiosk, organisations, patients, shares
+from .routers import admin, auth, directory as directory_router, encounters, facilities, files, flow, kiosk, organisations, patients, shares
 
 settings = get_settings()
 setup_logging(settings.log_level)
@@ -35,7 +35,10 @@ def _housekeeping_loop(stop: threading.Event) -> None:
                 if engine.dialect.name == "postgresql" and not db.execute(text("SELECT pg_try_advisory_lock(7274424)")).scalar():
                     continue
                 try:
+                    from . import ratelimit
+
                     purged = storage.purge_expired(db)
+                    ratelimit.purge(db)
                     db.execute(delete(OtpChallenge).where(OtpChallenge.expires_at < now() - timedelta(days=2)))
                     db.commit()
                     if purged:
@@ -86,7 +89,7 @@ app.add_middleware(
 )
 
 API = "/api/v1"
-for r in (auth.router, facilities.router, patients.router, encounters.router, files.router, admin.router, kiosk.router, shares.router, directory_router.router, organisations.router):
+for r in (auth.router, flow.router, facilities.router, patients.router, encounters.router, files.router, admin.router, kiosk.router, shares.router, directory_router.router, organisations.router):
     app.include_router(r, prefix=API)
 
 

@@ -13,12 +13,14 @@ import { toast } from "@/components/ui/toast";
 import { canRecognise, hasVoice, speak, startCapture, stopSpeaking, type Recorder } from "@/lib/speech";
 import { enqueue } from "@/lib/offline/outbox";
 import { compressImage } from "@/lib/image";
+import { ConfirmPhone, needsPhone } from "@/components/triage/confirm-phone";
 import { SAMPLE_FACILITY_ID, SAMPLE_REPORTS, sampleReportImage } from "@/lib/sample-reports";
 import { API_MODE } from "@/lib/api";
 import { langByCode } from "@/lib/i18n/languages";
 import type { DictKey } from "@/lib/i18n/dict";
 import type { ConsentMode, FileObject, IntakeAnswer, Patient, PatientCandidate, PatientCategory, PrivacyContext, SymptomEntry, VitalsInput } from "@/lib/types";
 import { DURATIONS, SEVERITIES, SYMPTOMS, contextQuestions } from "./catalog";
+import { ScenarioPicker, categoryFor, fits, isComplex, loc, mergedQuestions, useScenarios } from "./scenarios";
 
 type Step = "consent" | "identity" | "visit" | "symptoms" | "details" | "uploads" | "followup" | "vitals" | "review";
 
@@ -118,11 +120,14 @@ export function IntakeFlow({
   // identity
   const [lookupPhone, setLookupPhone] = useState("");
   const [candidates, setCandidates] = useState<PatientCandidate[] | null>(null);
+  const [askPhone, setAskPhone] = useState<string | null>(null);
   const [patient, setPatient] = useState<Patient | null>(fixedPatient ?? null);
   const [newP, setNewP] = useState({ name: "", age: "", sex: "" as "" | "F" | "M" | "O", phone: "", employee_code: "" });
   const [isNew, setIsNew] = useState(false);
 
-  // visit & symptoms
+  // visit & symptoms — scenarios (pre-coded complaint groups) decide the visit type and the questions
+  const catalog = useScenarios();
+  const [scenarioKeys, setScenarioKeys] = useState<string[]>([]);
   const [category, setCategory] = useState<PatientCategory | null>(null);
   const [entries, setEntries] = useState<SymptomEntry[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -140,21 +145,39 @@ export function IntakeFlow({
 
   // uploads / follow-up / vitals
   const [files, setFiles] = useState<FileObject[]>([]);
+  const [previousDocs, setPreviousDocs] = useState<FileObject[] | null>(null);
+  const [reuse, setReuse] = useState<string[]>([]);
   const [answers, setAnswers] = useState<Record<string, IntakeAnswer>>({});
   const [vitals, setVitals] = useState<Record<keyof VitalsInput, string>>({ bp_systolic: "", bp_diastolic: "", pulse: "", temp_f: "", spo2: "", resp_rate: "", glucose: "" });
 
   const age = patient?.age ?? (Number(newP.age) || 30);
+  const sex = patient?.sex ?? (newP.sex || null);
+  const chosen = useMemo(() => (catalog ?? []).filter((x) => scenarioKeys.includes(x.key) && fits(x, age, sex)), [catalog, scenarioKeys, age, sex]);
+  const complex = isComplex(chosen, answers);
   const chief = useMemo(() => {
     const first = entries[0]?.text || typed.trim();
     if (first) return first.length > 90 ? first.slice(0, 87) + "…" : first;
     if (selected.length) return selected.join(", ");
+    if (chosen.length) return chosen.map((x) => x.label.en).join(", ");
     return category === "maternal" ? "Antenatal check-up" : category === "chronic" ? `${chronic.condition || "Chronic"} follow-up` : "";
-  }, [entries, typed, selected, category, chronic.condition]);
+  }, [entries, typed, selected, category, chronic.condition, chosen]);
 
-  const questions = useMemo(
-    () => (category ? contextQuestions({ chief_complaint: chief, selected_symptoms: selected, category, symptoms: entries, duration }, age) : []),
-    [chief, selected, category, entries, duration, age],
-  );
+  const scenarioQs = useMemo(() => mergedQuestions(chosen), [chosen]);
+  const questions = useMemo(() => {
+    const asked = new Set(scenarioQs.map((q) => q.qid));
+    const generic = category ? contextQuestions({ chief_complaint: chief, selected_symptoms: selected, category, symptoms: entries, duration }, age) : [];
+    return generic.filter((q) => !asked.has(q.qid));
+  }, [chief, selected, category, entries, duration, age, scenarioQs]);
+
+  // Returning patient (staff kiosk or own app): reports from the last 90 days can be attached again.
+  useEffect(() => {
+    if (!patient || mode === "link" || offline) return;
+    let live = true;
+    api.recentDocuments(patient.id).then((d) => live && setPreviousDocs(d), () => live && setPreviousDocs([]));
+    return () => {
+      live = false;
+    };
+  }, [patient, mode, offline]);
 
   const STEP_TITLE: Record<Step, DictKey> = {
     consent: "kiosk.consent.title",
@@ -204,10 +227,10 @@ export function IntakeFlow({
         if (newP.phone && !/^\d{10}$/.test(newP.phone)) return "Phone must be 10 digits";
         return null;
       case "visit":
-        return category ? null : "Choose the visit type";
+        return category ? null : catalog?.length ? "Choose at least one problem" : "Choose the visit type";
       case "symptoms":
         if (pending) return "Confirm or re-record the voice note first";
-        if (!entries.length && !typed.trim() && !selected.length && category === "normal") return "Tell us at least one problem — speak, type or tap";
+        if (!entries.length && !typed.trim() && !selected.length && !chosen.length && category === "normal") return "Tell us at least one problem — speak, type or tap";
         return null;
       case "details":
         if (category === "maternal" && maternal.gestation_weeks && (Number(maternal.gestation_weeks) < 1 || Number(maternal.gestation_weeks) > 42)) return "Weeks of pregnancy should be 1–42";
@@ -228,6 +251,7 @@ export function IntakeFlow({
   const findPatient = async () => {
     setErr(null);
     if (!/^\d{10}$/.test(lookupPhone) && !/^jva-/i.test(lookupPhone)) return setErr(tr("Enter a 10-digit phone or a patient ID"));
+    setAskPhone(null);
     setBusy(true);
     try {
       const c = /^jva-/i.test(lookupPhone) ? [{ patient: await api.getPatientByCode(lookupPhone), last_visit_at: null, match_reason: "Patient ID" }] : await api.searchPatients(lookupPhone);
@@ -237,7 +261,8 @@ export function IntakeFlow({
         setNewP((p) => ({ ...p, phone: /^\d{10}$/.test(lookupPhone) ? lookupPhone : "" }));
       }
     } catch (e) {
-      setErr(e instanceof ApiError && e.status === 404 ? tr("No patient with that ID") : e instanceof Error ? e.message : tr("Search failed"));
+      if (needsPhone(e)) setAskPhone(lookupPhone);
+      else setErr(e instanceof ApiError && e.status === 404 ? tr("No patient with that ID") : e instanceof Error ? tr(e.message) : tr("Search failed"));
     } finally {
       setBusy(false);
     }
@@ -355,6 +380,8 @@ export function IntakeFlow({
       severity,
       answers: Object.values(answers),
       file_ids: files.map((f) => f.id),
+      scenarios: chosen.map((x) => x.key),
+      reuse_file_ids: reuse,
       vitals: Object.values(v).some((x) => x != null) ? v : null,
       maternal:
         category === "maternal"
@@ -589,6 +616,7 @@ export function IntakeFlow({
                   </Button>
                 </div>
                 {offline && <p className="text-sm text-semi">{tr("Offline — search is unavailable. Register as new; records are matched when synced.")}</p>}
+                {askPhone && <ConfirmPhone code={askPhone} onFound={(p) => { setAskPhone(null); setCandidates([{ patient: p, last_visit_at: null, match_reason: "Patient ID" }]); }} onCancel={() => setAskPhone(null)} />}
                 {candidates && candidates.length > 0 && (
                   <div className="space-y-2">
                     <p className="text-sm font-semibold text-ink-2">{candidates.length > 1 ? tr("Several people use this phone — who is the patient?") : tr("Is this the patient?")}</p>
@@ -611,7 +639,27 @@ export function IntakeFlow({
           </div>
         )}
 
-        {step === "visit" && (
+        {step === "visit" && catalog?.length ? (
+          <div className="space-y-3">
+            <p className="text-lg text-muted">{tr("Tap everything that applies. You can choose more than one.")}</p>
+            <ScenarioPicker
+              list={catalog}
+              value={scenarioKeys}
+              lang={lang}
+              age={age}
+              sex={sex}
+              onChange={(keys) => {
+                setScenarioKeys(keys);
+                const picked = catalog.filter((x) => keys.includes(x.key) && fits(x, age, sex));
+                if (!picked.length) return setCategory(null);
+                const c = categoryFor(picked);
+                setCategory(c.category);
+                if (c.condition && !chronic.condition) setChronic((v) => ({ ...v, condition: c.condition! }));
+              }}
+            />
+          </div>
+        ) : null}
+        {step === "visit" && !catalog?.length && (
           <div className="grid gap-3">
             <BigChoice selected={category === "normal"} onClick={() => setCategory("normal")} icon={<Stethoscope />} title={t("kiosk.visit.normal")} body={tr("Fever, pain, injury, cough or any new problem")} />
             <BigChoice selected={category === "maternal"} onClick={() => setCategory("maternal")} icon={<Baby />} title={t("kiosk.visit.maternal")} body={tr("Antenatal visit or a problem during pregnancy")} />
@@ -785,6 +833,28 @@ export function IntakeFlow({
         {step === "uploads" && (
           <div className="space-y-5">
             <p className="text-lg text-muted">{t("kiosk.upload.body")}</p>
+            {complex && (
+              <p className="rounded-2xl border border-urg-line bg-urg-bg p-4 text-base text-ink-2">
+                {tr("A doctor will review this visit closely. Please add every recent report, scan and prescription you have.")}
+              </p>
+            )}
+            {!!previousDocs?.length && (
+              <div className="rounded-2xl border border-line p-4">
+                <p className="text-sm font-semibold text-ink-2">{tr("Reports from earlier visits (last 90 days) — tick to add them again")}</p>
+                <ul className="mt-2 space-y-1.5">
+                  {previousDocs.map((d) => (
+                    <li key={d.id}>
+                      <label className="flex cursor-pointer items-center gap-2 text-sm">
+                        <input type="checkbox" className="size-4 accent-teal-700" checked={reuse.includes(d.id)} onChange={(e) => setReuse(e.target.checked ? [...reuse, d.id] : reuse.filter((x) => x !== d.id))} />
+                        <FileText className="size-4 text-muted" />
+                        <span className="flex-1 truncate text-ink">{d.filename}</span>
+                        <span className="text-xs text-subtle">{new Date(d.uploaded_at).toLocaleDateString("en-IN")}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <label className={cx("flex min-h-24 cursor-pointer items-center gap-4 rounded-2xl border-2 border-dashed border-teal-300 bg-teal-50/50 p-4", offline && "pointer-events-none opacity-50")}>
                 <Camera className="size-9 text-teal-700" />
@@ -836,7 +906,28 @@ export function IntakeFlow({
 
         {step === "followup" && (
           <div className="space-y-5">
-            {questions.length === 0 && <p className="text-lg text-muted">{tr("No more questions. Thank you!")}</p>}
+            {scenarioQs.map((q) => (
+              <div key={q.qid}>
+                <div className="mb-2 flex items-start justify-between gap-2">
+                  <p className="text-lg font-semibold text-ink">{loc(q.q, lang)}</p>
+                  {listen(loc(q.q, lang))}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {q.options.map((o) => (
+                    <button
+                      key={o.en}
+                      type="button"
+                      onClick={() => setAnswers({ ...answers, [q.qid]: { qid: q.qid, question: q.q.en, answer: o.en } })}
+                      aria-pressed={answers[q.qid]?.answer === o.en}
+                      className={cx("min-h-12 rounded-xl border-2 px-4 text-base font-medium", answers[q.qid]?.answer === o.en ? "border-teal-600 bg-teal-50 text-teal-800" : "border-line text-ink-2")}
+                    >
+                      {loc(o, lang)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+            {questions.length === 0 && !scenarioQs.length && <p className="text-lg text-muted">{tr("No more questions. Thank you!")}</p>}
             {questions.map((q) => (
               <div key={q.qid}>
                 <div className="mb-2 flex items-start justify-between gap-2">

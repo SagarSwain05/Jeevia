@@ -10,6 +10,15 @@ import type {
   ExportFormat,
   Facility,
   FacilityStats,
+  Assignment,
+  Department,
+  DepartmentLoad,
+  FacilityChoice,
+  Scenario,
+  Stability,
+  SummaryStatus,
+  SyncResult,
+  TreatmentOutcome,
   KioskInfo,
   KioskLink,
   ShareLink,
@@ -120,7 +129,12 @@ export interface JeeviaApi {
   recordFitness(encounterId: string, input: { status: FitnessStatus; restrictions?: string | null; valid_until?: string | null }): Promise<FitnessRecord>;
 
   // Staff and identity management
-  updateUser(id: string, patch: { role?: Role; is_active?: boolean }): Promise<User>;
+  updateUser(id: string, patch: { role?: Role; is_active?: boolean; department_id?: string | null; shift_start?: string | null; shift_end?: string | null }): Promise<User>;
+  /** Supervisor: approve (or decline) a staff member who asked to join this facility. */
+  approveStaff(id: string, approve: boolean): Promise<User>;
+  /** Employer: staff at the organisation's workplaces, and approval of new joiners. */
+  listOrgStaff(): Promise<User[]>;
+  approveOrgStaff(id: string, approve: boolean): Promise<User>;
   correctPatient(id: string, patch: Partial<Pick<Patient, "name" | "age" | "sex" | "phone" | "language" | "village">>): Promise<Patient>;
 
   // Users
@@ -131,7 +145,8 @@ export interface JeeviaApi {
   // Patients
   searchPatients(q: string): Promise<PatientCandidate[]>;
   getPatient(id: string): Promise<Patient>;
-  getPatientByCode(code: string): Promise<Patient>;
+  /** A patient registered at another facility also needs their mobile number (`phone`). */
+  getPatientByCode(code: string, phone?: string): Promise<Patient>;
   createPatient(input: Omit<Patient, "id" | "code" | "created_at">): Promise<Patient>;
   patientEncounters(patientId: string): Promise<Encounter[]>;
 
@@ -140,7 +155,8 @@ export interface JeeviaApi {
 
   // Encounters + triage review
   submitIntake(payload: IntakePayload): Promise<Encounter>;
-  queue(facilityId: string): Promise<QueueItem[]>;
+  /** `mine`: only patients assigned to me; `departmentId`: one department. */
+  queue(facilityId: string, opts?: { mine?: boolean; departmentId?: string | null }): Promise<QueueItem[]>;
   getEncounter(id: string): Promise<Encounter>;
   confirmEncounter(id: string): Promise<Encounter>;
   editNote(id: string, note: Partial<TriageNote>): Promise<Encounter>;
@@ -156,9 +172,37 @@ export interface JeeviaApi {
   // Referrals
   createReferral(
     encounterId: string,
-    input: Pick<Referral, "destination" | "specialty" | "reason" | "transport" | "note_text">,
+    input: Pick<Referral, "destination" | "specialty" | "reason" | "transport" | "note_text"> & { to_facility_id?: string | null; to_department_code?: string | null },
   ): Promise<Referral>;
-  listReferrals(): Promise<Referral[]>;
+  /** Outgoing: sent by this facility (doctors). Incoming: sent to this facility. */
+  listReferrals(direction?: "outgoing" | "incoming"): Promise<Referral[]>;
+  referralByCode(code: string): Promise<Referral>;
+  /** Receiving facility: opens a new visit for the referred patient and puts them in the queue. */
+  acceptReferral(code: string, departmentCode?: string | null): Promise<Encounter>;
+
+  // Departments and smart routing
+  listDepartments(): Promise<Department[]>;
+  departmentCatalog(): Promise<{ code: string; name: string; kind: string }[]>;
+  addDepartment(code: string, name?: string): Promise<Department>;
+  updateDepartment(id: string, patch: { name?: string; active?: boolean }): Promise<Department>;
+  departmentLoad(): Promise<DepartmentLoad[]>;
+  assignEncounter(id: string, input: { department_id?: string | null; doctor_id?: string | null; nurse_id?: string | null; reason: string }): Promise<Encounter>;
+  assignmentHistory(id: string): Promise<Assignment[]>;
+
+  // Consultation and treatment (doctor)
+  startConsultation(id: string): Promise<Encounter>;
+  recordTreatment(id: string, input: { diagnosis?: string | null; treatment?: string | null; outcome: TreatmentOutcome; stability: Stability; follow_up_on?: string | null; notes?: string | null }): Promise<Encounter>;
+
+  // Doctor-queue summaries (batches; never set urgency)
+  summaryStatus(scope?: "mine" | "facility"): Promise<SummaryStatus>;
+  runSummaries(scope?: "mine" | "facility"): Promise<SummaryStatus>;
+
+  // Intake scenarios, patient booking, reusable documents, offline batch sync
+  scenarios(): Promise<Scenario[]>;
+  chooseFacilities(q: { district?: string | null; state?: string | null; lat?: number | null; lon?: number | null }): Promise<FacilityChoice[]>;
+  updateMyProfile(patch: { district?: string | null; state?: string | null; pincode?: string | null; village?: string | null; age?: number | null; sex?: "F" | "M" | "O" | null }): Promise<Patient>;
+  recentDocuments(patientId: string): Promise<FileObject[]>;
+  syncIntakes(items: { client_ref: string; new_patient?: Omit<Patient, "id" | "code" | "created_at"> | null; patient_id?: string | null; consent: Omit<ConsentInput, "patient_id">; intake: Record<string, unknown> }[]): Promise<SyncResult[]>;
 
   // Files
   /** `sampleKey` marks one of the bundled synthetic reports so OCR crops can be generated. */

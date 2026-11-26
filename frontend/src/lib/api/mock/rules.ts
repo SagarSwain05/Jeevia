@@ -7,7 +7,7 @@
  */
 import type { IntakePayload, RuleHit, Urgency } from "@/lib/types";
 
-const RANK: Record<Urgency, number> = { green: 0, yellow: 1, red: 2 };
+const RANK: Record<Urgency, number> = { green: 0, yellow: 1, orange: 2, red: 3 };
 
 export function maxUrgency(list: Urgency[]): Urgency {
   return list.reduce<Urgency>((a, b) => (RANK[b] > RANK[a] ? b : a), "green");

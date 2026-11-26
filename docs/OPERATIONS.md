@@ -107,10 +107,23 @@ patient's own words are data and are shown as entered.
 | `JEEVIA_OTP_PER_IP_HOUR` | 30 | OTP requests per client address (real numbers only — sample numbers never send SMS, so they neither count nor get blocked) |
 | `JEEVIA_PIN_MAX_ATTEMPTS` / `JEEVIA_PIN_LOCK_MINUTES` | 5 / 15 | Wrong PINs before a temporary lock |
 | `JEEVIA_DEMO_PIN` | 4826 | PIN of the sample staff/employer accounts |
+| `JEEVIA_CLIENT_IP_STRATEGY` | `last` | Which address counts for per-network limits. Check with `curl -H 'X-Forwarded-For: 1.2.3.4' https://jeevia-api.onrender.com/api/v1/auth/ip` — the answer must be your real address, not `1.2.3.4`. Options: `last`, `first`, `direct`, or a header name such as `cf-connecting-ip`. |
 
 When a limit is hit the message says how long to wait ("try again in about 12 minutes") and the response carries a `Retry-After` header.
 
 A forgotten staff PIN is reset by the facility supervisor (Admin → Staff → Reset PIN); supervisors and employers reset their own after the phone OTP.
+
+**Staff approval.** New doctors, nurses, receptionists and supervisors at an existing workplace are *pending* until its
+supervisor approves them (Admin → Staff → Requests to join), or at an organisation's workplace the employer
+(Employer → Workplace staff). The first supervisor of a public facility is approved automatically.
+
+## Doctor-queue summaries
+
+`JEEVIA_SUMMARY_PROVIDER=template` (default) builds briefs on the server — free, nothing leaves it.
+`anthropic` sends de-identified records (no names or phone numbers) to Claude in batches of
+`JEEVIA_SUMMARY_BATCH_SIZE` (20) with `JEEVIA_ANTHROPIC_API_KEY` and `JEEVIA_SUMMARY_MODEL` (`claude-opus-5-5`). If a
+batch fails the template is used for it. Only switch to `anthropic` once patients' consent and your data-processing
+agreement cover sending health records to an AI provider.
 
 ## Sample data
 
@@ -132,7 +145,8 @@ sample accounts use the fixed code `123456` and never send SMS.
 
 ## Data retention
 
-Uploads carry an expiry at creation: voice 24 h, photos 72 h, reports 720 h (30 days, so they travel with referrals).
+Uploads carry an expiry at creation: voice 24 h, photos 72 h, reports 2160 h (90 days, so they travel with referrals
+and can be reused at the next visit).
 Expired files stop being served immediately. The API runs `storage.purge_expired(db)` every hour (one instance at a
 time via an advisory lock): it deletes the bytes, keeps the metadata and writes a `PURGE` audit event. The same loop
 deletes OTP challenges older than a day.

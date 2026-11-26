@@ -2,14 +2,14 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import or_, select
 
 from .. import audit
 from ..models import Consent, Encounter, Facility, Patient, User
 from ..schemas import ADMIN_ROLES, STAFF_ROLES, ConsentIn, ConsentOut, EncounterOut, PatientCandidate, PatientIn, PatientOut, PatientPatch
 from ..security import DB, CurrentUser, require
-from ..services import aware, encounter_out, next_patient_code, own_patient
+from ..services import aware, encounter_out, next_patient_code, own_patient, patient_visible, visible_patients
 
 router = APIRouter(tags=["patients"])
 Staff = Annotated[User, Depends(require(*STAFF_ROLES))]
@@ -25,6 +25,11 @@ def _check_patient_access(db, user: User, p: Patient, *, kiosk_ok: bool = False)
             raise HTTPException(403, "Not your record")
     elif user.role not in STAFF_ROLES:
         raise HTTPException(403, "Not allowed")
+    elif not patient_visible(db, user, p):
+        raise HTTPException(403, OTHER_FACILITY)
+
+
+OTHER_FACILITY = "This patient is registered at another facility — enter their patient ID and mobile number to open the record"
 
 
 @router.get("/patients", response_model=list[PatientCandidate])
@@ -33,7 +38,8 @@ def search(q: str, user: Staff, db: DB):
     if not s:
         return []
     like = f"%{s}%"
-    rows = list(db.scalars(select(Patient).where(or_(Patient.code.ilike(like), Patient.phone.like(like), Patient.name.ilike(f"%{q.strip()}%"))).limit(20)))
+    # Only patients this facility has registered or seen; others are found by patient ID + phone (by-code).
+    rows = list(db.scalars(select(Patient).where(visible_patients(user.facility_id), or_(Patient.code.ilike(like), Patient.phone.like(like), Patient.name.ilike(f"%{q.strip()}%"))).limit(20)))
     audit.record(db, user, "VIEW", "patient_search", None, f'Searched patients: "{q}" ({len(rows)} candidates)')
     out = []
     for p in rows:
@@ -44,11 +50,26 @@ def search(q: str, user: Staff, db: DB):
 
 
 @router.get("/patients/by-code/{code}", response_model=PatientOut)
-def by_code(code: str, user: Staff, db: DB):
+def by_code(code: str, user: Staff, db: DB, phone: str | None = Query(default=None, pattern=r"^\d{10}$")):
+    """Open a patient by ID (typed or scanned). A patient from another facility also needs their mobile number."""
+    from datetime import timedelta
+
+    from .. import ratelimit
+
     p = db.scalar(select(Patient).where(Patient.code.ilike(code.strip())))
-    if not p:
+    if p and patient_visible(db, user, p):
+        audit.record(db, user, "VIEW", "patient", p.id, "Patient opened by ID / QR scan", p.code)
+        return p
+    if not phone:
+        if p:
+            raise HTTPException(403, OTHER_FACILITY)
         raise HTTPException(404, f"No patient with ID {code}")
-    audit.record(db, user, "VIEW", "patient", p.id, "Patient opened by ID / QR scan", p.code)
+    key = f"bycode:{user.id}"
+    ratelimit.check(db, key, timedelta(minutes=15), 10, "Too many unmatched look-ups")
+    if not p or p.phone != phone:
+        ratelimit.hit(db, key)
+        raise HTTPException(404, "No patient matches that ID and mobile number")
+    audit.record(db, user, "VIEW", "patient", p.id, "Patient from another facility opened with ID + mobile number", p.code)
     return p
 
 
@@ -67,7 +88,7 @@ def create_patient(body: PatientIn, user: Registrar, db: DB):
             audit.record(db, user, "VIEW", "patient", existing.id, f"Worker {code} matched at check-in", existing.code)
             return existing
         data.update(organisation_id=fac.organisation_id, employee_code=code)
-    p = Patient(code=next_patient_code(db), **data)
+    p = Patient(code=next_patient_code(db), registered_facility_id=user.facility_id, **data)
     db.add(p)
     db.flush()
     audit.record(db, user, "CREATE", "patient", p.id, "Patient registered at intake", p.code)
@@ -80,8 +101,7 @@ def correct_patient(pid: str, body: PatientPatch, user: Staff, db: DB):
     p = db.get(Patient, pid)
     if not p:
         raise HTTPException(404, "Patient not found")
-    seen_here = db.scalar(select(Encounter.id).where(Encounter.patient_id == pid, Encounter.facility_id == user.facility_id).limit(1))
-    if not seen_here:
+    if not patient_visible(db, user, p):
         raise HTTPException(403, "Only facilities that have seen this patient can correct their details")
     changed = [k for k, v in body.model_dump(exclude_unset=True).items() if v is not None and getattr(p, k) != v]
     for k in changed:
@@ -108,7 +128,13 @@ def patient_encounters(pid: str, user: CurrentUser, db: DB):
     if not p:
         raise HTTPException(404, "Patient not found")
     _check_patient_access(db, user, p)
-    rows = list(db.scalars(select(Encounter).where(Encounter.patient_id == pid).order_by(Encounter.created_at.desc())))
+    q = select(Encounter).where(Encounter.patient_id == pid).order_by(Encounter.created_at.desc())
+    if user.role != "patient":  # staff: visits at their own facility, plus visits that were referred to it
+        from ..models import Referral
+
+        referred = select(Referral.encounter_id).where(Referral.to_facility_id == user.facility_id, Referral.status == "accepted")
+        q = q.where(or_(Encounter.facility_id == user.facility_id, Encounter.id.in_(referred)))
+    rows = list(db.scalars(q))
     audit.record(db, user, "VIEW", "patient", pid, f"Encounter history viewed ({len(rows)})", p.code)
     return [encounter_out(e, user) for e in rows]
 

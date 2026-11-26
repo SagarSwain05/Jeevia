@@ -8,6 +8,7 @@ import { usePrefs, useSession } from "@/components/providers";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Button, Card, Stat } from "@/components/ui";
 import { TokenBoard } from "@/components/triage/token-board";
+import { DepartmentLoadPanel } from "@/components/staff/department-load";
 import { DutyList } from "@/components/staff/duty";
 
 /** Receptionist home: who is waiting, for how long, and which doctors and nurses are on duty. Never urgency or symptoms. */
@@ -57,6 +58,7 @@ export default function DeskHome() {
       )}
       <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
         <TokenBoard facilityId={fid} />
+        <DepartmentLoadPanel />
         <div className="space-y-4">
           <DutyList staff={staff ?? null} onChange={reloadStaff} compact />
           <Card className="p-4">

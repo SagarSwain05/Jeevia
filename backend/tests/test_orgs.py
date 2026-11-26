@@ -9,12 +9,19 @@ from conftest import API, DEVICE, login
 from app import directory
 
 
-def register(client, role, name, **extra):
+def register(client, role, name, approve_with=None, **extra):
+    """Register an account; `approve_with` (supervisor or employer headers) approves a pending staff member."""
     phone = "8" + str(uuid.uuid4().int)[:9]
     ch = client.post(f"{API}/auth/otp/request", json={"phone": phone}).json()
     v = client.post(f"{API}/auth/otp/verify", json={"challenge_id": ch["challenge_id"], "code": ch["dev_code"]}).json()
     body = {"registration_token": v["registration_token"], "name": name, "role": role, "facility_id": None, "language": "en", "accepted_terms": True, "pin": "7391", **extra}
     r = client.post(f"{API}/auth/register", json=body)
+    if approve_with and r.status_code == 200 and r.json()["user"]["approval_status"] == "pending":
+        uid = r.json()["user"]["id"]
+        me = client.get(f"{API}/auth/me", headers=approve_with).json()
+        path = f"{API}/organisations/me/staff/{uid}/approval" if me["role"] == "employer" else f"{API}/users/{uid}/approval"
+        a = client.post(path, json={"approve": True}, headers=approve_with)
+        assert a.status_code == 200 and a.json()["approval_status"] == "approved", a.text
     return r, phone
 
 
@@ -111,9 +118,9 @@ def test_employer_registers_org_then_staff_join_and_fitness_flows(client, loaded
     assert imp["created"] == 1 and imp["updated"] == 1 and len(imp["errors"]) == 1
 
     # a doctor joins the organisation's clinic and a worker checks in with their employee code
-    rd, _ = register(client, "doctor", "Dr Plant", registration_no="ODMC-4321", facility_id=fid)
+    rd, _ = register(client, "doctor", "Dr Plant", approve_with=emp, registration_no="ODMC-4321", facility_id=fid)
     doc = auth(rd)
-    rn, _ = register(client, "nurse", "Nurse Plant", registration_no="ODNC-4321", facility_id=fid)
+    rn, _ = register(client, "nurse", "Nurse Plant", approve_with=emp, registration_no="ODNC-4321", facility_id=fid)
     nurse = auth(rn)
     dev = f"dev_plant_{uuid.uuid4().hex[:6]}"
     client.post(f"{API}/devices", json={"label": "Plant tablet", "device_id": dev}, headers=nurse)
@@ -143,7 +150,7 @@ def test_employer_registers_org_then_staff_join_and_fitness_flows(client, loaded
 
 def test_supervisor_manages_staff(client):
     fid, supervisor = new_facility_with_supervisor(client)
-    r, _ = register(client, "nurse", "Temp Nurse", registration_no="UPNC-7777", facility_id=fid)
+    r, _ = register(client, "nurse", "Temp Nurse", approve_with=supervisor, registration_no="UPNC-7777", facility_id=fid)
     nurse = auth(r)
     uid = r.json()["user"]["id"]
     assert client.patch(f"{API}/users/{uid}", json={"role": "doctor"}, headers=nurse).status_code == 403
@@ -196,7 +203,7 @@ def test_login_helper_still_works(client):
 
 def test_pin_setup_forgot_and_supervisor_reset(client):
     fid, supervisor = new_facility_with_supervisor(client)
-    r, phone = register(client, "doctor", "Dr Reset", registration_no="UPMC-2222", facility_id=fid)
+    r, phone = register(client, "doctor", "Dr Reset", approve_with=supervisor, registration_no="UPMC-2222", facility_id=fid)
     uid = r.json()["user"]["id"]
     assert client.post(f"{API}/users/{uid}/reset-pin", headers=auth(r)).status_code == 403  # doctors can't
     assert client.post(f"{API}/users/{uid}/reset-pin", headers=supervisor).status_code == 204
@@ -242,8 +249,8 @@ def test_signup_cannot_reuse_numbers_or_join_sample_facilities(client):
     assert r.status_code == 403
     assert all(h["facility_id"] != "fac_phc_manikpur" for h in client.get(f"{API}/directory/search", params={"q": "manikpur"}).json())
     # a freshly registered doctor starts with an empty workspace at their own facility
-    fid, _ = new_facility_with_supervisor(client, "PHC Fresh")
-    d, _ = register(client, "doctor", "Dr Fresh", registration_no="ODMC-3434", facility_id=fid)
+    fid, sup = new_facility_with_supervisor(client, "PHC Fresh")
+    d, _ = register(client, "doctor", "Dr Fresh", approve_with=sup, registration_no="ODMC-3434", facility_id=fid)
     h = auth(d)
     assert d.json()["user"]["name"] == "Dr. Dr Fresh" or d.json()["user"]["name"].endswith("Fresh")
     assert client.get(f"{API}/queue", params={"facility_id": fid}, headers=h).json() == []

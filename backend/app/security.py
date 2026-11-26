@@ -100,10 +100,11 @@ def file_token(file_id: str, user_id: str) -> str:
     return _encode({"typ": "file", "fid": file_id, "sub": user_id}, timedelta(minutes=get_settings().file_url_ttl_min))
 
 
-def current_user(
+def current_user_any(
     creds: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
     db: Annotated[Session, Depends(get_db)],
 ) -> User:
+    """Any signed-in account, including staff still waiting for approval (own profile, PIN, sign-out only)."""
     if not creds:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in")
     data = decode(creds.credentials, "access")
@@ -115,7 +116,21 @@ def current_user(
     return user
 
 
+APPROVAL_MESSAGES = {
+    "pending": "Your account is waiting for approval by your workplace supervisor",
+    "rejected": "Your request to join this workplace was declined — contact its supervisor",
+}
+
+
+def current_user(user: Annotated[User, Depends(current_user_any)]) -> User:
+    """A signed-in, approved account. Staff who joined a workplace reach nothing else until approved."""
+    if user.approval_status != "approved":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, APPROVAL_MESSAGES.get(user.approval_status, "Account not approved"))
+    return user
+
+
 CurrentUser = Annotated[User, Depends(current_user)]
+AnyUser = Annotated[User, Depends(current_user_any)]
 DB = Annotated[Session, Depends(get_db)]
 DeviceHeader = Annotated[str | None, Header(alias="X-Device-Id")]
 

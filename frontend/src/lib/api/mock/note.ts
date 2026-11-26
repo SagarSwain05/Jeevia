@@ -83,8 +83,8 @@ export function buildNote(args: {
 
   const vitalSource = (label: string) =>
     voice && voice.text.toLowerCase().includes(label)
-      ? { kind: "transcript" as const, engine: "IndicConformer ASR", transcript_excerpt: voice.text, original_excerpt: voice.original_text }
-      : { kind: "manual" as const, engine: "Nurse entry at kiosk" };
+      ? { kind: "transcript" as const, engine: "Browser speech recognition", transcript_excerpt: voice.text, original_excerpt: voice.original_text }
+      : { kind: "manual" as const, engine: "Entered at check-in" };
 
   if (v.bp_systolic && v.bp_diastolic)
     vitals.push({
@@ -96,11 +96,11 @@ export function buildNote(args: {
       needs_check: false,
       source: vitalSource("bp"),
     });
-  if (v.pulse) vitals.push({ id: vid(), label: "Pulse", value: String(v.pulse), unit: "bpm", status: vitalStatus("pulse", v.pulse), needs_check: false, source: { kind: "sensor", engine: "Pulse oximeter" } });
-  if (v.spo2) vitals.push({ id: vid(), label: "SpO₂", value: String(v.spo2), unit: "%", status: vitalStatus("spo2", v.spo2), needs_check: v.spo2 < 90, source: { kind: "sensor", engine: "Pulse oximeter" } });
-  if (v.temp_f) vitals.push({ id: vid(), label: "Temperature", value: String(v.temp_f), unit: "°F", status: vitalStatus("temp", v.temp_f), needs_check: false, source: { kind: "sensor", engine: "IR thermometer" } });
-  if (v.resp_rate) vitals.push({ id: vid(), label: "Resp. rate", value: String(v.resp_rate), unit: "/min", status: vitalStatus("rr", v.resp_rate), needs_check: false, source: { kind: "manual", engine: "Nurse count" } });
-  if (v.glucose) vitals.push({ id: vid(), label: "Glucose (POC)", value: String(v.glucose), unit: "mg/dL", status: vitalStatus("glucose", v.glucose), needs_check: false, source: { kind: "sensor", engine: "Glucometer" } });
+  if (v.pulse) vitals.push({ id: vid(), label: "Pulse", value: String(v.pulse), unit: "bpm", status: vitalStatus("pulse", v.pulse), needs_check: false, source: { kind: "manual", engine: "Entered at check-in" } });
+  if (v.spo2) vitals.push({ id: vid(), label: "SpO₂", value: String(v.spo2), unit: "%", status: vitalStatus("spo2", v.spo2), needs_check: v.spo2 < 90, source: { kind: "manual", engine: "Entered at check-in" } });
+  if (v.temp_f) vitals.push({ id: vid(), label: "Temperature", value: String(v.temp_f), unit: "°F", status: vitalStatus("temp", v.temp_f), needs_check: false, source: { kind: "manual", engine: "Entered at check-in" } });
+  if (v.resp_rate) vitals.push({ id: vid(), label: "Resp. rate", value: String(v.resp_rate), unit: "/min", status: vitalStatus("rr", v.resp_rate), needs_check: false, source: { kind: "manual", engine: "Entered at check-in" } });
+  if (v.glucose) vitals.push({ id: vid(), label: "Glucose (POC)", value: String(v.glucose), unit: "mg/dL", status: vitalStatus("glucose", v.glucose), needs_check: false, source: { kind: "manual", engine: "Entered at check-in" } });
 
   for (const f of files) {
     if (f.kind !== "report") continue;
@@ -120,7 +120,7 @@ export function buildNote(args: {
         needs_check: false,
         source: {
           kind: "image_crop",
-          engine: sample.handwritten ? "PaddleOCR + parrotlet layout (handwriting)" : "PaddleOCR + parrotlet layout",
+          engine: "Sample report (synthetic values)",
           file_id: f.id,
           bbox: f.boxes?.[i] ?? null,
           crop_text: `${row.test}  ${row.value} ${row.unit}`,
@@ -137,7 +137,7 @@ export function buildNote(args: {
             field: "Blood pressure",
             values: [
               { engine: "Kiosk reading", value: `${kiosk} mmHg` },
-              { engine: "OCR from card", value: `${row.value} mmHg` },
+              { engine: "Sample report", value: `${row.value} mmHg` },
             ],
             action: "Needs checking — re-measure during examination",
           });
@@ -148,8 +148,8 @@ export function buildNote(args: {
         disagreements.push({
           field: "Blood glucose",
           values: [
-            { engine: "Glucometer today", value: `${v.glucose} mg/dL` },
-            { engine: "OCR from slip", value: `${row.value} mg/dL` },
+            { engine: "Entered today", value: `${v.glucose} mg/dL` },
+            { engine: "Sample report", value: `${row.value} mg/dL` },
           ],
           action: "Needs checking — confirm date of the lab slip",
         });

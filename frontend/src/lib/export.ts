@@ -1,6 +1,9 @@
 import type { Encounter, ExportFormat, Facility } from "@/lib/types";
 
-export const URGENCY_LABEL = { red: "Critical", yellow: "Semi-urgent", green: "Routine" } as const;
+export const URGENCY_LABEL = { red: "Critical", orange: "Urgent", yellow: "Semi-urgent", green: "Non-urgent" } as const;
+/** Target time to be seen, per level (Red immediate · Orange 15–30 min · Yellow 30–60 min · Green > 60 min). */
+export const URGENCY_TARGET = { red: "Immediate", orange: "Within 15–30 min", yellow: "Within 30–60 min", green: "Routine, over 60 min" } as const;
+export const URGENCY_RANK = { red: 0, orange: 1, yellow: 2, green: 3 } as const;
 
 export const DISCLAIMER =
   "Triage support only. Not a diagnosis. All content must be reviewed by a qualified medical professional before any clinical decision.";

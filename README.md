@@ -47,9 +47,10 @@ Jeevia helps in three moments:
 1. **Check-in.** A patient (or a family member) checks in on a waiting-room tablet, on their own phone by scanning a
    QR poster, or with a nurse. They speak or tap their symptoms in their own language, hear them read back, answer a
    few simple questions, photograph their reports, and get a **token** (T-001, T-002 …).
-2. **Prioritisation.** A deterministic rules engine (AIIMS Triage Protocol, IMCI for under-fives, maternal red flags)
-   sets the urgency — *Critical*, *Semi-urgent* or *Routine* — and builds a structured note where every value sits
-   next to the report crop or transcript it came from.
+2. **Prioritisation and routing.** A deterministic rules engine (AIIMS Triage Protocol, IMCI for under-fives, maternal
+   red flags, and red-flag answers to 17 pre-coded intake scenarios) sets the urgency — *Critical*, *Urgent*,
+   *Semi-urgent* or *Non-urgent* — and builds a structured note. Smart routing sends the visit to the right
+   department and the least-busy doctor and nurse on duty.
 3. **Review and hand-off.** Doctors work a queue ordered by urgency, confirm or edit notes, override urgency only with
    a written reason, escalate, and refer — with a **QR summary** the receiving hospital can scan to see the patient's
    details and uploaded documents.
@@ -64,11 +65,14 @@ Everything anyone views or changes is written to a tamper-evident audit log.
 | Urgency only from fixed rules | `backend/app/triage/rules/*.yaml`, evaluated by `rules.py`. The note pipeline cannot set or lower urgency. |
 | Human in the loop | Only doctors confirm, override (≥ 15-character written reason; the original rules result is kept) and refer. Escalations must be acknowledged. |
 | Patients never see triage status | The API strips urgency and notes from every response to patient and kiosk sessions. |
+| Facility-scoped records | Staff find only patients registered or seen at their own facility; anyone else needs the patient ID **and** mobile number, and other facilities' visit notes stay private unless the patient was referred in. |
+| Approved staff only | Staff joining an existing workplace see nothing until its supervisor (or, at an organisation's workplace, the employer) approves them. |
 | Least privilege | Front-desk staff see names, tokens and status only; employers see fitness status only; kiosk links can only submit check-ins. Patient documents and photos open only for the doctors and nurses treating that visit (or via a QR summary with its code). |
-| Two-factor staff sign-in | Doctors, nurses, receptionists, supervisors and employers need a phone OTP **and** their personal 4–6 digit PIN; weak PINs refused, lock after 5 wrong tries, OTP rate limits per phone and per address. |
+| Two-factor staff sign-in | Doctors, nurses, receptionists, supervisors and employers need a phone OTP **and** their personal 4–6 digit PIN; weak PINs refused, lock after 5 wrong tries, OTP rate limits per phone and per address (the address cannot be forged with headers). Signing out ends both the session and its refresh token. |
 | Consent first | An intake cannot be submitted without a consent record (self or proxy, with privacy context). |
 | Tamper-evident audit | Every view, edit, override, export and share opening is hash-chained; the database rejects updates and deletes on the audit table. |
-| Minimal retention | Voice recordings 24 h, photos 3 days, reports 30 days; files are private and served only through the API. |
+| AI only as a helper | No AI at intake or triage. Doctor-queue briefs are made in batches after triage, never set urgency, carry no names or phone numbers, and are shown beside the original record (stale briefs are marked and redone). |
+| Minimal retention | Voice recordings 24 h, photos 3 days, reports 90 days (reusable at the next visit); files are private and served only through the API. |
 
 ## 3. Who uses it, and where
 
@@ -125,7 +129,7 @@ flowchart LR
    next daily token and writes audit events.
 4. The token appears on the patient's screen, in the doctor's queue and on the front-desk token board within seconds.
 5. The doctor opens the case, reviews values beside their sources, decides, and (if needed) refers with a QR summary.
-6. Unreviewed critical cases escalate automatically after 15 minutes (semi-urgent after 60).
+6. Unreviewed critical cases escalate automatically after 15 minutes (urgent after 30, semi-urgent after 60).
 
 If the network drops, the kiosk saves the intake on the device and sends it when the connection returns, keeping the
 real capture time so waiting time is never understated.
@@ -157,11 +161,24 @@ real capture time so waiting time is never understated.
 - At organisation workplaces the kiosk asks for the employee / student ID and links the visit to the roster.
 - Daily running tokens per facility.
 
+**Routing and flow**
+- Departments per facility (Emergency, General OPD, specialties); doctors and nurses belong to one, with optional shifts.
+- Smart routing: department from urgency / scenario / specialist need (only if staffed, else General OPD), then the
+  least severity-weighted-load doctor and nurse on duty, first-come-first-served on ties; full routing history.
+- Off-duty or deactivated staff hand their waiting patients over automatically; reassign with a reason.
+- Referral IDs (`REF-XXXXXX`) between facilities on Jeevia: incoming list, open by ID, accept → same patient ID, re-triage,
+  referral patients first within their urgency, referring note readable (read-only).
+- Patients book only in their home district (nearest first); elsewhere needs a referral.
+- Offline tickets encrypted on the device and synced as one batch with duplicate checks; tokens allotted in capture order.
+- Atomic daily tokens and patient IDs, safe across several API instances.
+
 **Clinical review**
-- Queue ordered by urgency then waiting time, with auto-escalation timers.
+- "My patients" queue ordered by urgency, then referral patients, then waiting time, with auto-escalation timers and a
+  batch-prepared pre-consultation brief per patient (ready / pending / stale).
 - Case view: summary, flags (not confidence scores), rules trace, source disagreements, vitals and report values with image crops, trends against earlier visits, timeline, missing information, follow-up questions.
 - Doctor and nurse views of the same note.
-- Confirm, edit, override with reason, escalate and acknowledge, refer (destination suggested from on-duty specialists).
+- Confirm, edit, override with reason, escalate and acknowledge, refer (to a facility on Jeevia by referral ID, or any other).
+- Start consultation and record diagnosis, treatment, outcome (discharged / follow-up / observation / admitted), stability and consultation time.
 - Export as PDF, print, JSON, CSV or FHIR R4.
 - Record occupational fitness (fit / restrictions / temporarily unfit) for rostered workers; correct patient details.
 - **QR summary**: time-limited link + 6-digit code showing patient details, the reviewed note, the referral and uploaded documents; locks after 8 wrong codes; revocable; every opening audited.
@@ -189,7 +206,7 @@ Jeevia/
 │   ├── src/lib/              API contract + live/mock adapters, i18n, offline outbox, speech, status, exports
 │   └── public/sw.js          Service worker (offline kiosk)
 ├── backend/                  FastAPI service
-│   ├── app/routers/          auth, facilities, patients, encounters, kiosk, shares, files, admin
+│   ├── app/routers/          auth, flow (departments, routing, treatment, summaries, sync), facilities, patients, encounters, kiosk, shares, files, admin
 │   ├── app/triage/           rules engine + YAML rules, note pipeline, synthetic report renderer
 │   ├── app/*.py              models, schemas, services, security, audit, storage, otp, exports, observability, seed
 │   └── tests/                38 pytest tests
@@ -239,8 +256,11 @@ Locally the OTP provider is `mock` (the code is shown on screen) and files go to
 | `STORAGE_BACKEND` | `local`, `cloudinary` or `s3` | `cloudinary` |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Cloudinary | set |
 | `S3_*` | Optional S3-compatible storage (e.g. Cloudflare R2) | unset |
-| `RETENTION_HOURS_AUDIO` / `_IMAGE` / `_REPORT` | Automatic expiry of uploads | 24 / 72 / 720 |
-| `ESCALATE_RED_MIN` / `ESCALATE_YELLOW_MIN` | Auto-escalation windows | 15 / 60 |
+| `RETENTION_HOURS_AUDIO` / `_IMAGE` / `_REPORT` | Automatic expiry of uploads | 24 / 72 / 2160 |
+| `ESCALATE_RED_MIN` / `ESCALATE_ORANGE_MIN` / `ESCALATE_YELLOW_MIN` | Auto-escalation windows | 15 / 30 / 60 |
+| `SUMMARY_PROVIDER` | Doctor-queue briefs: `template` (on the server, nothing leaves it) or `anthropic` (Claude) | `template` |
+| `ANTHROPIC_API_KEY`, `SUMMARY_MODEL`, `SUMMARY_BATCH_SIZE` | Only for `SUMMARY_PROVIDER=anthropic` | unset, `claude-opus-5-5`, 20 |
+| `CLIENT_IP_STRATEGY` | How the caller's address is read for per-network limits: `last` (right-most `X-Forwarded-For`), `first`, `direct`, or a header name | `last` |
 | `REQUIRE_BOUND_DEVICE` | Staff kiosk must be a bound device | `true` |
 | `CORS_ORIGINS`, `WEB_BASE_URL` | Web app origin; used in kiosk and share links | `https://jeevia-triage.vercel.app` |
 | `SEED_DEMO` | Seed sample data into an empty database | `true` |
@@ -259,7 +279,7 @@ Secrets live only in the Render and Vercel dashboards — never in the repositor
 ## 10. Testing
 
 ```bash
-cd backend && .venv/bin/pytest -q                  # 55 tests
+cd backend && .venv/bin/pytest -q                  # 81 tests
 cd frontend && npm run lint && npx tsc --noEmit && npm run build
 ```
 Backend tests cover the rules engine, OTP (including lockout, rate limits and the Twilio path), the two-factor PIN
@@ -307,6 +327,7 @@ register their organisation first so its clinics appear.
 
 - **Twilio trial:** SMS codes reach only numbers verified in the Twilio console until the account is upgraded.
 - **Render free instance:** may sleep when idle; the keep-alive workflow and the **Wake server** button cover this. A paid instance removes it.
+- **Clinical rules:** keyword rules cover English, Hindi and Odia; other languages are flagged for a person to read. Orange-level criteria are an implementation of AIIMS-style grading and should be reviewed by the clinical lead.
 - **Note pipeline:** summaries use a deterministic template; server-side Indic ASR (IndicConformer / Bhashini), translation (IndicTrans2), OCR (PaddleOCR) and a bounded summariser plug in behind `backend/app/triage/pipeline.py` without changing the note format.
 - **Facility directory coverage:** OpenStreetMap is thorough for hospitals and PHCs but uneven for village sub-centres; supervisors can add missing public facilities. The official NHM/HFR registry can be loaded into the same table when access is available.
 

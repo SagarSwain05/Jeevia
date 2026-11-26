@@ -15,6 +15,7 @@ from sqlalchemy import select
 
 from .. import audit
 from ..models import Facility, FitnessAssessment, Organisation, Patient, User
+from ..schemas import STAFF_ROLES, ApprovalIn, UserOut
 from ..schemas import (
     ORG_FACILITY_TYPES,
     CohortOut,
@@ -194,3 +195,26 @@ def cohorts(user: Employer, db: DB):
         )
     audit.record(db, user, "VIEW", "cohort", org.id, "Employer viewed fitness cohorts (no clinical records)")
     return [CohortOut(id=f"{org.id}:{d}", name=d, employer_name=org.name, screening_type="Occupational fitness", workers=w) for d, w in sorted(groups.items())]
+
+
+# ── Staff at the organisation's workplaces (approval only — never clinical data) ──
+@router.get("/organisations/me/staff", response_model=list[UserOut])
+def org_staff(user: Employer, db: DB):
+    from .auth import user_out
+
+    org = my_org(db, user)
+    fac_ids = select(Facility.id).where(Facility.organisation_id == org.id)
+    rows = db.scalars(select(User).where(User.facility_id.in_(fac_ids), User.role.in_(STAFF_ROLES)).order_by(User.approval_status.desc(), User.name))
+    return [user_out(db, u) for u in rows]
+
+
+@router.post("/organisations/me/staff/{uid}/approval", response_model=UserOut)
+def org_staff_approval(uid: str, body: ApprovalIn, user: Employer, db: DB):
+    from .facilities import decide_approval
+
+    org = my_org(db, user)
+    u = db.get(User, uid)
+    fac = db.get(Facility, u.facility_id) if u and u.facility_id else None
+    if not u or not fac or fac.organisation_id != org.id or u.role not in STAFF_ROLES:
+        raise HTTPException(404, "Staff member not found")
+    return decide_approval(db, user, u, body.approve)

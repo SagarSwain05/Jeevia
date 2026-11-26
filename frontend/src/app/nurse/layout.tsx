@@ -1,6 +1,6 @@
 "use client";
 
-import { HeartHandshake, ScanLine, Tablet } from "lucide-react";
+import { ArrowDownToLine, HeartHandshake, ScanLine, Tablet } from "lucide-react";
 import { RoleGate } from "@/components/layout/role-gate";
 import { AppShell } from "@/components/layout/app-shell";
 import { usePrefs } from "@/components/providers";
@@ -15,6 +15,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       nav={[
         { href: "/nurse", label: tr("Patients to attend"), icon: <HeartHandshake />, exact: true },
         { href: "/nurse/lookup", label: tr("Find patient"), icon: <ScanLine /> },
+        { href: "/nurse/referrals", label: tr("Incoming referrals"), icon: <ArrowDownToLine /> },
         { href: "/kiosk", label: tr("Assisted intake (kiosk)"), icon: <Tablet /> },
       ]}
     >

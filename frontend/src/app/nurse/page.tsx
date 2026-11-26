@@ -15,7 +15,8 @@ export default function NurseHome() {
   const { user } = useSession();
   const { tr } = usePrefs();
   const fid = user!.facility_id!;
-  const { data, error, loading, reload } = useAsync(() => api.queue(fid), [fid], { pollMs: 15_000 });
+  const [mineOnly, setMineOnly] = useState(true);
+  const { data, error, loading, reload } = useAsync(() => api.queue(fid, { mine: mineOnly }), [fid, mineOnly], { pollMs: 15_000 });
   const now = useNow(30_000);
   const [filter, setFilter] = useState<"todo" | "all">("todo");
   const [q, setQ] = useState("");
@@ -47,6 +48,14 @@ export default function NurseHome() {
       </div>
       <Card>
         <div className="flex flex-wrap items-center gap-3 border-b border-line p-3">
+          <Segmented
+            value={mineOnly ? "mine" : "all"}
+            onChange={(v) => setMineOnly(v === "mine")}
+            options={[
+              { value: "mine", label: tr("Assigned to me") },
+              { value: "all", label: tr("Whole facility") },
+            ]}
+          />
           <Segmented
             value={filter}
             onChange={setFilter}

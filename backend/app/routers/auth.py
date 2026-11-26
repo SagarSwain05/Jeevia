@@ -10,22 +10,23 @@ from sqlalchemy import func, or_, select
 from .. import audit
 from ..config import get_settings
 from ..models import Facility, Organisation, OtpChallenge, Patient, RevokedToken, User
-from ..schemas import ORG_FACILITY_TYPES, AuthResult, OtpChallengeOut, OtpRequest, OtpVerify, OtpVerifyOut, PinChangeIn, PinForgotIn, PinStepIn, AuthOptions, EmailConfirmIn, EmailStartIn, MePatch, RefreshIn, RegisterIn, UserOut
+from ..schemas import ORG_FACILITY_TYPES, AuthResult, OtpChallengeOut, OtpRequest, OtpVerify, OtpVerifyOut, PinChangeIn, PinForgotIn, PinStepIn, AuthOptions, EmailConfirmIn, EmailStartIn, MePatch, RefreshIn, RegisterIn, UserOut, LogoutIn, STAFF_ROLES
 from .. import directory, mailer, otp
-from ..security import PIN_ROLES, DB, CurrentUser, bearer, decode, hash_pin, hash_secret, issue_tokens, pin_problem, pin_step_token, registration_token, verify_secret
+from ..security import PIN_ROLES, DB, AnyUser, CurrentUser, bearer, decode, hash_pin, hash_secret, issue_tokens, pin_problem, pin_step_token, registration_token, verify_secret
 from ..services import aware, next_patient_code, now
 from .organisations import create_org_facility
+from ..netaddr import client_ip
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 def user_out(db, u: User) -> UserOut:
     has_pin = u.pin_hash is not None
-    return UserOut.model_validate({**{c: getattr(u, c) for c in ("id", "phone", "name", "role", "facility_id", "registration_no", "language", "is_active", "organisation_id", "on_duty", "email", "phone_verified")}, "has_pin": has_pin, "duty_changed_at": aware(u.duty_changed_at) if u.duty_changed_at else None, "created_at": aware(u.created_at)})
+    return UserOut.model_validate({**{c: getattr(u, c) for c in ("id", "phone", "name", "role", "facility_id", "registration_no", "language", "is_active", "organisation_id", "on_duty", "email", "phone_verified", "approval_status", "approved_by", "department_id", "shift_start", "shift_end")}, "has_pin": has_pin, "duty_changed_at": aware(u.duty_changed_at) if u.duty_changed_at else None, "created_at": aware(u.created_at)})
 
 
 def _client_ip(request: Request) -> str:
-    return (request.client.host if request.client else "unknown")[:64]
+    return client_ip(request)
 
 
 def _wait_text(seconds: int) -> str:
@@ -45,6 +46,12 @@ def _limit(db, query, t, window: timedelta, allowed: int, message: str) -> None:
     free_at = times[len(times) - allowed] + window if allowed > 0 else t + window
     wait = max(1, int((free_at - t).total_seconds()))
     raise HTTPException(429, f"{message} — try again in {_wait_text(wait)}", headers={"Retry-After": str(wait)})
+
+
+@router.get("/ip")
+def my_address(request: Request):
+    """The address the server uses for this caller's per-network limits (lets operators check proxy settings)."""
+    return {"ip": client_ip(request)}
 
 
 @router.get("/options", response_model=AuthOptions)
@@ -213,7 +220,7 @@ def pin_forgot(body: PinForgotIn, db: DB):
 
 
 @router.post("/pin/change", status_code=204)
-def pin_change(body: PinChangeIn, user: CurrentUser, db: DB):
+def pin_change(body: PinChangeIn, user: AnyUser, db: DB):
     if user.role not in PIN_ROLES:
         raise HTTPException(403, "This account does not use a PIN")
     if not user.pin_hash or not verify_secret(body.current_pin, f"pin:{user.id}", user.pin_hash):
@@ -222,6 +229,26 @@ def pin_change(body: PinChangeIn, user: CurrentUser, db: DB):
         raise HTTPException(422, "Choose a different PIN")
     _set_pin(user, body.new_pin)
     audit.record(db, user, "UPDATE", "user", user.id, "PIN changed from the dashboard")
+
+
+def initial_approval(db, role: str, facility_id: str | None, *, created_workplace: bool) -> str:
+    """Who may start work straight away.
+
+    * Patients and employers (who register their own organisation) — at once.
+    * A supervisor who adds a missing facility, or who is the first supervisor of a public facility — at once
+      (they claim it; everyone after them needs their approval).
+    * Everyone else joining an existing workplace waits for an approved supervisor there; at an organisation's
+      workplace the employer can approve too.
+    """
+    if role not in STAFF_ROLES or created_workplace or not facility_id:
+        return "approved"
+    fac = db.get(Facility, facility_id)
+    if fac is None or fac.organisation_id:
+        return "pending"
+    has_supervisor = db.scalar(
+        select(User.id).where(User.facility_id == facility_id, User.role == "supervisor", User.approval_status == "approved", User.is_active.is_(True)).limit(1)
+    )
+    return "approved" if role == "supervisor" and not has_supervisor else "pending"
 
 
 @router.post("/register", response_model=AuthResult)
@@ -291,7 +318,8 @@ def register(body: RegisterIn, db: DB):
             raise HTTPException(422, problem)
     if body.role in ("doctor", "nurse") and not (body.registration_no and len(body.registration_no.strip()) >= 4):
         raise HTTPException(422, "Registration number is required for clinical staff")
-    user = User(phone=phone, name=body.name.strip(), role=body.role, facility_id=body.facility_id if body.role != "patient" else None, registration_no=body.registration_no, language=body.language, organisation_id=org_id)
+    approval = initial_approval(db, body.role, body.facility_id, created_workplace=body.role == "employer" or body.new_facility is not None)
+    user = User(phone=phone, name=body.name.strip(), role=body.role, facility_id=body.facility_id if body.role != "patient" else None, registration_no=body.registration_no, language=body.language, organisation_id=org_id, approval_status=approval)
     if email:  # verified by an email code; the mobile number was typed, not verified
         user.email, user.email_verified_at, user.phone_verified = email, now(), False
     db.add(user)
@@ -300,7 +328,8 @@ def register(body: RegisterIn, db: DB):
         _set_pin(user, body.pin)
     if body.role == "patient" and not db.scalar(select(Patient).where(Patient.phone == phone, Patient.name == user.name)):
         db.add(Patient(code=next_patient_code(db), name=user.name, age=30, sex="O", phone=phone, language=body.language, category="normal"))
-    audit.record(db, user, "CREATE", "user", user.id, f"Registered as {body.role}; terms accepted")
+    waiting = "; waiting for approval by the workplace supervisor" if approval == "pending" else ""
+    audit.record(db, user, "CREATE", "user", user.id, f"Registered as {body.role}; terms accepted{waiting}")
     return AuthResult(tokens=issue_tokens(user, body.device_id), user=user_out(db, user))
 
 
@@ -318,12 +347,12 @@ def refresh(body: RefreshIn, db: DB):
 
 
 @router.get("/me", response_model=UserOut)
-def me(user: CurrentUser, db: DB):
+def me(user: AnyUser, db: DB):
     return user_out(db, user)
 
 
 @router.post("/email/start", response_model=OtpChallengeOut)
-def email_start(body: EmailStartIn, request: Request, user: CurrentUser, db: DB):
+def email_start(body: EmailStartIn, request: Request, user: AnyUser, db: DB):
     """Add or change the account's email: a code is sent to the new address."""
     email = body.email.strip().lower()
     other = db.scalar(select(User).where(User.email == email))
@@ -333,7 +362,7 @@ def email_start(body: EmailStartIn, request: Request, user: CurrentUser, db: DB)
 
 
 @router.post("/email/confirm", response_model=UserOut)
-def email_confirm(body: EmailConfirmIn, user: CurrentUser, db: DB):
+def email_confirm(body: EmailConfirmIn, user: AnyUser, db: DB):
     ch = _check_challenge(db, body.challenge_id, body.code)
     if ch.user_id != user.id or not ch.email:
         raise HTTPException(400, "This code was not issued for your account")
@@ -345,7 +374,7 @@ def email_confirm(body: EmailConfirmIn, user: CurrentUser, db: DB):
 
 
 @router.delete("/email", response_model=UserOut)
-def email_remove(user: CurrentUser, db: DB):
+def email_remove(user: AnyUser, db: DB):
     if user.email:
         user.email, user.email_verified_at = None, None
         audit.record(db, user, "UPDATE", "user", user.id, "Email address removed from the account")
@@ -353,7 +382,7 @@ def email_remove(user: CurrentUser, db: DB):
 
 
 @router.patch("/me", response_model=UserOut)
-def update_me(body: MePatch, user: CurrentUser, db: DB):
+def update_me(body: MePatch, user: AnyUser, db: DB):
     """Own preferences. The language is applied to every screen whenever this user signs in."""
     if body.language and body.language != user.language:
         user.language = body.language
@@ -362,6 +391,14 @@ def update_me(body: MePatch, user: CurrentUser, db: DB):
 
 
 @router.post("/logout", status_code=204)
-def logout(user: CurrentUser, db: DB, creds: Annotated[HTTPAuthorizationCredentials, Depends(bearer)]):
+def logout(user: AnyUser, db: DB, creds: Annotated[HTTPAuthorizationCredentials, Depends(bearer)], body: LogoutIn | None = None):
+    """Ends the session: the access token and, when sent, the refresh token stop working at once."""
     db.add(RevokedToken(jti=decode(creds.credentials, "access")["jti"]))
-    audit.record(db, user, "LOGIN", "user", user.id, "Signed out; session token revoked")
+    if body and body.refresh_token:
+        try:
+            data = decode(body.refresh_token, "refresh")
+        except HTTPException:
+            data = None
+        if data and data.get("sub") == user.id and not db.get(RevokedToken, data["jti"]):
+            db.add(RevokedToken(jti=data["jti"]))
+    audit.record(db, user, "LOGIN", "user", user.id, "Signed out; session tokens revoked")

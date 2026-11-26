@@ -18,12 +18,17 @@ const STATUS: Record<EncounterStatus, { label: string; tone: "neutral" | "info" 
   confirmed: { label: "Seen", tone: "rout" },
   referred: { label: "Referred", tone: "teal" },
   closed: { label: "Closed", tone: "rout" },
+  in_consultation: { label: "In consultation", tone: "info" },
+  observation: { label: "Under observation", tone: "info" },
+  admitted: { label: "Admitted", tone: "teal" },
+  completed: { label: "Done", tone: "rout" },
 };
 
 const CHANNEL: Record<IntakeChannel, { label: string; icon: React.ReactNode }> = {
   kiosk_link: { label: "Kiosk link", icon: <Link2 className="size-3" /> },
   staff_kiosk: { label: "Staff kiosk", icon: <Tablet className="size-3" /> },
   patient_app: { label: "Patient app", icon: <UserRound className="size-3" /> },
+  referral: { label: "Referral", icon: <Link2 className="size-3" /> },
 };
 
 /** Today's tokens for the front desk. Names and status only — never symptoms or urgency. */

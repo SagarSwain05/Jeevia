@@ -10,6 +10,7 @@ import { Badge, Button, Card, Empty, ErrorNote, Modal, Select, Spinner } from "@
 import { toast } from "@/components/ui/toast";
 import { langByCode } from "@/lib/i18n/languages";
 import { DutyList } from "@/components/staff/duty";
+import { ApprovalRequests } from "@/components/staff/approvals";
 import type { Role, User } from "@/lib/types";
 
 const STAFF_ROLES: { v: Role; label: string }[] = [
@@ -26,6 +27,7 @@ export default function StaffPage() {
   const { user: me } = useSession();
   const canManage = me?.role === "supervisor";
   const { data, error, loading, reload } = useAsync(() => api.listUsers(), []);
+  const deps = useAsync(() => (me?.role === "supervisor" ? api.listDepartments() : Promise.resolve([])), [me?.role]);
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -52,9 +54,10 @@ export default function StaffPage() {
   return (
     <div className="mx-auto max-w-4xl">
       <PageHeader title={tr("Staff")} subtitle={canManage ? tr("Accounts linked to this facility. Change roles, reset forgotten PINs or remove access. Every change is audited.") : tr("Accounts linked to this facility. New staff register themselves with phone OTP and a PIN.")} />
+      {canManage && data && <ApprovalRequests staff={data} decide={api.approveStaff} onChange={reload} />}
       {canManage && data && (
         <div className="mb-4">
-          <DutyList staff={data} onChange={reload} compact />
+          <DutyList staff={data.filter((u) => u.approval_status !== "pending" && u.approval_status !== "rejected")} onChange={reload} compact />
         </div>
       )}
       {error ? (
@@ -68,7 +71,7 @@ export default function StaffPage() {
       ) : (
         <Card>
           <ul className="divide-y divide-line">
-            {data.map((u) => {
+            {data.filter((u) => u.approval_status !== "pending").map((u) => {
               const self = u.id === me?.id;
               const inactive = u.is_active === false;
               return (
@@ -91,6 +94,7 @@ export default function StaffPage() {
                     <Badge tone="semi">{tr("PIN pending")}</Badge>
                   )}
                   {inactive && <Badge tone="crit">{tr("Deactivated")}</Badge>}
+                  {u.approval_status === "rejected" && <Badge tone="crit">{tr("Declined")}</Badge>}
                   {canManage && !self ? (
                     <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                       <Select aria-label={`Role for ${u.name}`} value={u.role} disabled={busy || inactive} onChange={(e) => run(() => api.updateUser(u.id, { role: e.target.value as Role }), `Role changed to ${e.target.value}`)} className="h-9 w-36 text-sm">
@@ -100,6 +104,17 @@ export default function StaffPage() {
                           </option>
                         ))}
                       </Select>
+                      {(u.role === "doctor" || u.role === "nurse") && !inactive && (
+                        <>
+                          <Select aria-label={`Department for ${u.name}`} value={u.department_id ?? ""} disabled={busy} onChange={(e) => run(() => api.updateUser(u.id, { department_id: e.target.value || null }), tr("Department updated"))} className="h-9 w-44 text-sm">
+                            <option value="">{tr("General OPD (default)")}</option>
+                            {(deps.data ?? []).filter((d) => d.active && d.kind !== "general").map((d) => (
+                              <option key={d.id} value={d.id}>{tr(d.name)}</option>
+                            ))}
+                          </Select>
+                          <ShiftEditor u={u} disabled={busy} onSave={(a, b) => run(() => api.updateUser(u.id, { shift_start: a, shift_end: b }), tr("Shift updated"))} />
+                        </>
+                      )}
                       {!inactive && (
                         <Button size="sm" variant="secondary" icon={<RotateCcw className="size-4" />} onClick={() => setPending({ user: u, kind: "reset" })}>
                           {tr("Reset PIN")}
@@ -143,5 +158,26 @@ export default function StaffPage() {
         <p className="text-sm text-ink-2">{tr(confirm?.body)}</p>
       </Modal>
     </div>
+  );
+}
+
+
+/** Optional shift ("HH:MM"–"HH:MM", local time). Outside it a doctor / nurse gets no new patients even if on duty. */
+function ShiftEditor({ u, disabled, onSave }: { u: User; disabled: boolean; onSave: (start: string | null, end: string | null) => void }) {
+  const { tr } = usePrefs();
+  const [a, setA] = useState(u.shift_start ?? "");
+  const [b, setB] = useState(u.shift_end ?? "");
+  const changed = a !== (u.shift_start ?? "") || b !== (u.shift_end ?? "");
+  return (
+    <span className="inline-flex items-center gap-1 text-xs text-muted" title={tr("Shift (optional): no new patients outside these hours")}>
+      <input type="time" value={a} onChange={(e) => setA(e.target.value)} className="h-9 rounded-lg border border-line px-1.5 text-sm" aria-label={tr("Shift start")} />
+      –
+      <input type="time" value={b} onChange={(e) => setB(e.target.value)} className="h-9 rounded-lg border border-line px-1.5 text-sm" aria-label={tr("Shift end")} />
+      {changed && (
+        <Button size="sm" variant="secondary" disabled={disabled || (!!a !== !!b)} onClick={() => onSave(a || null, b || null)}>
+          {tr("Save")}
+        </Button>
+      )}
+    </span>
   );
 }

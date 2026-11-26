@@ -104,8 +104,18 @@ def kiosk_session(code: str, body: KioskSessionIn, db: DB):
 @router.post("/kiosk/identify", response_model=PatientOut)
 def identify(body: KioskIdentifyIn, user: Kiosk, db: DB):
     """Returning patient: both the ID on their old token and their phone must match. No search, no lists."""
+    from datetime import timedelta
+
+    from .. import ratelimit
+
+    # Patient IDs are sequential, so unmatched attempts are limited per kiosk link and per phone number.
+    keys = (f"kiosk-identify:{user.id}", f"kiosk-identify-phone:{body.phone}")
+    ratelimit.check(db, keys[0], timedelta(minutes=15), 20, "Too many unmatched look-ups on this kiosk")
+    ratelimit.check(db, keys[1], timedelta(hours=1), 5, "Too many unmatched look-ups for this number")
     p = db.scalar(select(Patient).where(Patient.code.ilike(body.patient_code.strip()), Patient.phone == body.phone))
     if not p:
+        for k in keys:
+            ratelimit.hit(db, k)
         raise HTTPException(404, "No match — check the ID and phone, or register as new")
     audit.record(db, user, "VIEW", "patient", p.id, "Returning patient identified at kiosk (ID + phone)", p.code)
     return p

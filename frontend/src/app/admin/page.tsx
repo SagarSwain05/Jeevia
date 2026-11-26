@@ -9,6 +9,7 @@ import { useSession, usePrefs } from "@/components/providers";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Button, Card, CardHeader, ErrorNote, Spinner, Stat } from "@/components/ui";
 import { TokenBoard } from "@/components/triage/token-board";
+import { DepartmentLoadPanel } from "@/components/staff/department-load";
 import { API_MODE } from "@/lib/api";
 
 export default function AdminHome() {
@@ -31,8 +32,9 @@ export default function AdminHome() {
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat label={tr("Intakes today")} value={stats.today_total} hint={tr("{n} synced from offline", { n: stats.offline_synced_today })} />
           <Stat label={tr("Critical")} value={stats.by_urgency.red} tone="crit" />
+          <Stat label={tr("Urgent")} value={stats.by_urgency.orange ?? 0} tone="urg" />
           <Stat label={tr("Semi-urgent")} value={stats.by_urgency.yellow} tone="semi" />
-          <Stat label={tr("Routine")} value={stats.by_urgency.green} tone="rout" />
+          <Stat label={tr("Non-urgent")} value={stats.by_urgency.green} tone="rout" />
           <Stat label={tr("Avg. wait (waiting now)")} value={`${stats.avg_wait_minutes}m`} />
           <Stat label={tr("Open escalations")} value={stats.open_escalations} tone={stats.open_escalations ? "crit" : undefined} />
           <Stat label={tr("Referrals today")} value={stats.referrals_today} tone="teal" />
@@ -43,6 +45,7 @@ export default function AdminHome() {
       <div className="mt-5 grid gap-4 lg:grid-cols-[1fr_360px]">
         <div className="space-y-4">
         <TokenBoard facilityId={fid} />
+        <DepartmentLoadPanel />
         <Card>
           <CardHeader title={tr("Recent activity")} subtitle={tr("From the append-only audit log")} action={<Link href="/admin/audit" className="text-sm font-semibold text-teal-700">{tr("View all")}</Link>} />
           <ul className="divide-y divide-line">

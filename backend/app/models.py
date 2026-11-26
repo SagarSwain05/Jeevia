@@ -111,6 +111,17 @@ class User(Base):
     # Front-desk time management: whether a doctor / nurse is on duty right now.
     on_duty: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa_true())
     duty_changed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # Staff joining an existing workplace wait for its supervisor (or, at an organisation's workplace, the employer)
+    # to approve them. Nothing but their own profile is reachable until then. approved | pending | rejected
+    approval_status: Mapped[str] = mapped_column(String(10), default="approved", server_default="approved", index=True)
+    approved_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # Routing: the department a doctor / nurse works in, their shift (local "HH:MM", optional) and when they
+    # were last given a patient (first-come-first-served tie-break between equally loaded staff).
+    department_id: Mapped[str | None] = mapped_column(ForeignKey("departments.id"), nullable=True, index=True)
+    shift_start: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    shift_end: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    last_assigned_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
 
 class OtpChallenge(Base):
@@ -163,6 +174,12 @@ class Patient(Base):
     organisation_id: Mapped[str | None] = mapped_column(ForeignKey("organisations.id"), nullable=True, index=True)
     employee_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
     department: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # Facility that registered the patient; staff elsewhere need the patient ID + phone to open the record.
+    registered_facility_id: Mapped[str | None] = mapped_column(ForeignKey("facilities.id"), nullable=True, index=True)
+    # Home area: patients may book only at facilities in their own district; elsewhere needs a referral.
+    district: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    state: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    pincode: Mapped[str | None] = mapped_column(String(10), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
@@ -221,7 +238,18 @@ class Encounter(Base):
     # Queue token printed for the patient, e.g. T-014; restarts daily per facility.
     token: Mapped[str | None] = mapped_column(String(12), nullable=True)
     token_date: Mapped[str | None] = mapped_column(String(10), nullable=True, index=True)
-    channel: Mapped[str] = mapped_column(String(16), default="staff_kiosk")  # staff_kiosk | kiosk_link | patient_app
+    channel: Mapped[str] = mapped_column(String(16), default="staff_kiosk")  # staff_kiosk | kiosk_link | patient_app | referral
+    # Smart routing: department, doctor and nurse this visit is assigned to (see routing.py / assignments).
+    department_id: Mapped[str | None] = mapped_column(ForeignKey("departments.id"), nullable=True, index=True)
+    assigned_doctor_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    assigned_nurse_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    assigned_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # Incremented whenever the clinical record changes; AI summaries are tied to the version they read.
+    source_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    # Set when this visit was opened from an incoming referral (referral patients go first within their level).
+    referral_in_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    # Doctor's record: diagnosis, treatment, outcome, stability, consultation start / end.
+    treatment: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
     patient: Mapped[Patient] = relationship(lazy="joined")
     consent: Mapped[Consent | None] = relationship(lazy="joined")
 
@@ -289,7 +317,15 @@ class Referral(Base):
     transport: Mapped[str] = mapped_column(String(20))
     created_by: Mapped[str] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
-    status: Mapped[str] = mapped_column(String(16), default="sent")
+    status: Mapped[str] = mapped_column(String(16), default="sent")  # sent | accepted | declined
+    # Referral ID printed on the letter; the receiving facility opens the referral with it.
+    code: Mapped[str | None] = mapped_column(String(16), nullable=True, unique=True, index=True)
+    from_facility_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    to_facility_id: Mapped[str | None] = mapped_column(ForeignKey("facilities.id"), nullable=True, index=True)
+    to_department_code: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    accepted_encounter_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    accepted_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    accepted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     encounter: Mapped[Encounter] = relationship(lazy="joined")
 
 
@@ -302,6 +338,7 @@ class FileObject(Base):
     kind: Mapped[str] = mapped_column(String(10))
     encounter_id: Mapped[str | None] = mapped_column(ForeignKey("encounters.id"), nullable=True, index=True)
     storage_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    facility_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     uploaded_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     uploaded_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
@@ -345,3 +382,64 @@ class Reminder(Base):
     channel: Mapped[str] = mapped_column(String(8))
     status: Mapped[str] = mapped_column(String(12), default="scheduled")
     message: Mapped[str] = mapped_column(Text)
+
+
+class RateEvent(Base):
+    """One attempt against a rate-limited action (e.g. failed kiosk look-ups). Shared by every API instance."""
+
+    __tablename__ = "rate_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(String(160), index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+
+
+class Department(Base):
+    """A branch of a facility (Emergency, General OPD, Cardiology …). Patients are routed to one, then to a doctor."""
+
+    __tablename__ = "departments"
+    __table_args__ = (UniqueConstraint("facility_id", "code", name="uq_department_code"),)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("dep"))
+    facility_id: Mapped[str] = mapped_column(ForeignKey("facilities.id"), index=True)
+    code: Mapped[str] = mapped_column(String(8))
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(12), default="specialty")  # emergency | general | specialty
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa_true())
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class Assignment(Base):
+    """Routing history: each time a visit is given a department / doctor / nurse (automatically or by staff)."""
+
+    __tablename__ = "assignments"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("asg"))
+    encounter_id: Mapped[str] = mapped_column(ForeignKey("encounters.id"), index=True)
+    department_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    doctor_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    nurse_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reason: Mapped[str] = mapped_column(Text)
+    by_name: Mapped[str] = mapped_column(String(200))
+    auto: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class Summary(Base):
+    """AI (or template) brief for the doctor, tied to the record version it was made from. Never sets urgency."""
+
+    __tablename__ = "summaries"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("sum"))
+    encounter_id: Mapped[str] = mapped_column(ForeignKey("encounters.id"), index=True)
+    source_version: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(10), default="ready")  # ready | failed
+    short: Mapped[str] = mapped_column(String(300))
+    bullets: Mapped[list] = mapped_column(JSONType, default=list)
+    model: Mapped[str] = mapped_column(String(80))
+    batch_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+
+
+class Counter(Base):
+    """Atomic running numbers (daily tokens per facility, patient IDs) that stay correct across API instances."""
+
+    __tablename__ = "counters"
+    scope: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[int] = mapped_column(Integer, default=0)

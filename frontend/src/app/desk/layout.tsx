@@ -1,6 +1,6 @@
 "use client";
 
-import { ConciergeBell, Search, Stethoscope, Tablet } from "lucide-react";
+import { ArrowDownToLine, ConciergeBell, Search, Stethoscope, Tablet } from "lucide-react";
 import { RoleGate } from "@/components/layout/role-gate";
 import { AppShell } from "@/components/layout/app-shell";
 import { usePrefs } from "@/components/providers";
@@ -16,6 +16,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         { href: "/desk", label: tr("Today's patients"), icon: <ConciergeBell />, exact: true },
         { href: "/desk/patients", label: tr("Find & register"), icon: <Search /> },
         { href: "/desk/staff", label: tr("Doctors & nurses"), icon: <Stethoscope /> },
+        { href: "/desk/referrals", label: tr("Incoming referrals"), icon: <ArrowDownToLine /> },
         { href: "/kiosk", label: tr("Check-in kiosk"), icon: <Tablet /> },
       ]}
     >

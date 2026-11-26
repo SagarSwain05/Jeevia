@@ -19,7 +19,9 @@ import { ShareQrModal } from "@/components/triage/share-qr";
 import { PatientEditModal } from "@/components/triage/patient-edit";
 import { WorkerPanel } from "@/components/triage/worker-panel";
 import { ObservationList } from "@/components/triage/observations";
-import { URGENCY_LABEL, downloadBlob, referralText } from "@/lib/export";
+import { ReferralInBanner, RoutingCard, TreatmentCard } from "@/components/triage/care";
+import { SummaryCard } from "@/components/triage/summary";
+import { URGENCY_LABEL, URGENCY_TARGET, downloadBlob, referralText } from "@/lib/export";
 import { langByCode } from "@/lib/i18n/languages";
 
 const OVERRIDE_CATEGORIES = [
@@ -95,7 +97,8 @@ export default function CasePage() {
   if (loading || !enc) return <Spinner label={tr("Opening case…")} />;
   const p = enc.patient;
   const n = enc.note;
-  const done = ["confirmed", "referred", "closed"].includes(enc.status);
+  const done = ["confirmed", "referred", "closed", "completed", "admitted"].includes(enc.status);
+  const own = enc.facility_id === user?.facility_id; // false when reading a referring facility's note
   const dueMs = enc.escalation_due_at ? Date.parse(enc.escalation_due_at) - now : null;
 
   const doExport = async (f: ExportFormat) => {
@@ -190,8 +193,13 @@ export default function CasePage() {
           </div>
         </div>
 
+        {!own && (
+          <p className="border-t border-line bg-teal-50/60 px-4 py-2 text-sm text-ink-2">
+            {tr("Referring facility's note — read-only. Your facility's visit for this patient is in your queue.")}
+          </p>
+        )}
         {/* Action bar */}
-        <div className="no-print flex flex-wrap items-center gap-2 border-t border-line bg-canvas/60 px-4 py-3">
+        <div className={cx("no-print flex flex-wrap items-center gap-2 border-t border-line bg-canvas/60 px-4 py-3", !own && "hidden")}>
           {isDoctor && (
             <Button variant="teal" disabled={done} loading={busy} onClick={() => act(() => api.confirmEncounter(enc.id), "Note confirmed and signed")} icon={<CheckCircle2 className="size-4" />}>
               {done ? `Reviewed by ${enc.reviewed_by}` : tr("Confirm note")}
@@ -250,6 +258,20 @@ export default function CasePage() {
           </div>
         </div>
       </Card>
+
+      <ReferralInBanner enc={enc} caseBase={user?.role === "nurse" ? "/nurse/patient" : "/reviewer/case"} />
+      {own && (
+        <div className="mt-4">
+          <SummaryCard s={enc.ai_summary} />
+        </div>
+      )}
+      {own && <RoutingCard enc={enc} onChange={setData} />}
+      {own && <TreatmentCard enc={enc} onChange={setData} />}
+      {enc.high_complexity && (
+        <Card className="mt-4 border-orange-200 bg-urg-bg p-4 text-sm text-ink-2">
+          <span className="font-semibold text-urg">{tr("Complex condition.")}</span> {tr("Review every recent report before deciding; ask the patient for any missing documents.")}
+        </Card>
+      )}
 
       {/* Scenario panels */}
       {enc.category === "maternal" && enc.intake?.maternal && (
@@ -331,7 +353,7 @@ function OverrideModal({ open, enc, onClose, onDone }: { open: boolean; enc: Enc
   const [reason, setReason] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const options = (["red", "yellow", "green"] as Urgency[]).filter((u) => u !== enc.urgency);
+  const options = (["red", "orange", "yellow", "green"] as Urgency[]).filter((u) => u !== enc.urgency);
   const submit = async () => {
     setErr(null);
     if (!to) return setErr(tr("Choose the new urgency"));
@@ -364,7 +386,7 @@ function OverrideModal({ open, enc, onClose, onDone }: { open: boolean; enc: Enc
         {options.map((u) => (
           <button key={u} onClick={() => setTo(u)} className={cx("rounded-xl border p-3 text-left", to === u ? "border-ink bg-canvas" : "border-line")}>
             <UrgencyBadge u={u} />
-            <p className="mt-1 text-xs text-muted">{u === "red" ? tr("Immediate") : u === "yellow" ? tr("Within 30–60 min") : tr("Standard OPD order")}</p>
+            <p className="mt-1 text-xs text-muted">{tr(URGENCY_TARGET[u])}</p>
           </button>
         ))}
       </div>
@@ -491,6 +513,16 @@ function ReferralModal({ open, enc, facility, onClose, onDone }: { open: boolean
   const [edited, setEdited] = useState<string | null>(null);
   const [withQr, setWithQr] = useState(true);
   const [busy, setBusy] = useState(false);
+  // On Jeevia: the receiving facility gets the referral by its ID. Outside: letter + QR only.
+  const [mode, setMode] = useState<"network" | "external">("external");
+  const [find, setFind] = useState("");
+  const [toFacility, setToFacility] = useState<Facility | null>(null);
+  const [toDept, setToDept] = useState("");
+  const all = useAsync(() => (mode === "network" ? api.listFacilities() : Promise.resolve([] as Facility[])), [mode]);
+  const catalog = useAsync(() => api.departmentCatalog(), []);
+  const matches = (all.data ?? [])
+    .filter((f) => f.id !== enc.facility_id && (!find.trim() || `${f.name} ${f.district} ${f.state}`.toLowerCase().includes(find.trim().toLowerCase())))
+    .slice(0, 8);
 
   const generated = useMemo(() => referralText(enc, facility, destination, specialty, reason || enc.chief_complaint), [enc, facility, destination, specialty, reason]);
   // Show the generated text until the doctor edits it by hand.
@@ -532,7 +564,17 @@ function ReferralModal({ open, enc, facility, onClose, onDone }: { open: boolean
                 const note = share
                   ? `${text}\n\nPatient summary and documents (scan QR or open): ${share.url}\nAccess code: ${share.access_code} · valid until ${new Date(share.expires_at).toLocaleString("en-IN")}`
                   : text;
-                await api.createReferral(enc.id, { destination, specialty, reason: reason || enc.chief_complaint, transport, note_text: note });
+                if (mode === "network" && !toFacility) throw new Error(tr("Choose the receiving facility"));
+                const r = await api.createReferral(enc.id, {
+                  destination: mode === "network" && toFacility ? toFacility.name : destination,
+                  specialty,
+                  reason: reason || enc.chief_complaint,
+                  transport,
+                  note_text: note,
+                  to_facility_id: mode === "network" ? toFacility?.id : null,
+                  to_department_code: mode === "network" ? toDept || null : null,
+                });
+                if (r.code) toast(tr("Referral ID {c} — write it on the letter", { c: r.code }));
                 toast(share ? tr("Referral sent — print the QR slip for the patient") : tr("Referral sent and logged"));
                 onDone(share);
               } catch (e) {
@@ -549,7 +591,47 @@ function ReferralModal({ open, enc, facility, onClose, onDone }: { open: boolean
     >
       <div className="grid gap-4 lg:grid-cols-[280px_1fr]">
         <div className="space-y-3">
-          <div>
+          <Segmented
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: "network", label: tr("Facility on Jeevia") },
+              { value: "external", label: tr("Other facility") },
+            ]}
+          />
+          {mode === "network" && (
+            <div className="space-y-2 rounded-xl border border-line p-3">
+              <Label htmlFor="rf-find">{tr("Receiving facility")}</Label>
+              {toFacility ? (
+                <p className="flex items-center justify-between gap-2 text-sm">
+                  <span className="font-semibold text-ink">{toFacility.name}<span className="block text-xs font-normal text-muted">{toFacility.district}, {toFacility.state}</span></span>
+                  <Button size="sm" variant="ghost" onClick={() => setToFacility(null)}>{tr("Change")}</Button>
+                </p>
+              ) : (
+                <>
+                  <input id="rf-find" value={find} onChange={(e) => setFind(e.target.value)} placeholder={tr("Name or district")} className="h-10 w-full rounded-lg border border-line px-3 text-sm" />
+                  <ul className="max-h-48 overflow-auto text-sm">
+                    {matches.map((f) => (
+                      <li key={f.id}>
+                        <button type="button" onClick={() => setToFacility(f)} className="w-full rounded-lg px-2 py-1.5 text-left hover:bg-canvas">
+                          {f.name} <span className="text-xs text-muted">· {f.district}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              <Label htmlFor="rf-dept" hint={tr("(optional)")}>{tr("Department there")}</Label>
+              <Select id="rf-dept" value={toDept} onChange={(e) => setToDept(e.target.value)}>
+                <option value="">{tr("Let them route it")}</option>
+                {(catalog.data ?? []).map((d) => (
+                  <option key={d.code} value={d.code}>{tr(d.name)}</option>
+                ))}
+              </Select>
+              <p className="text-xs text-muted">{tr("They receive it by referral ID and the patient goes straight into their queue, ahead of others at the same urgency.")}</p>
+            </div>
+          )}
+          <div className={mode === "network" ? "hidden" : ""}>
             <Label htmlFor="rf-dest">{tr("Destination")}</Label>
             <Select id="rf-dest" value={destination} onChange={(e) => setDestination(e.target.value)}>
               {spec?.available && <option value={`${facility?.name} — ${spec.label} (in-house)`}>{`${facility?.name} — ${tr(spec.label)} (${tr("in-house")})`}</option>}

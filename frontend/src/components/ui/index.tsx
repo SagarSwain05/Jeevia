@@ -90,10 +90,11 @@ export function CardHeader({ title, subtitle, action, icon }: { title: ReactNode
 
 /* ── Badge ──────────────────────────────────────────────── */
 
-type Tone = "neutral" | "crit" | "semi" | "rout" | "teal" | "coral" | "info";
+type Tone = "neutral" | "crit" | "urg" | "semi" | "rout" | "teal" | "coral" | "info";
 const tones: Record<Tone, string> = {
   neutral: "bg-canvas text-muted border-line",
   crit: "bg-crit-bg text-crit border-crit-line",
+  urg: "bg-urg-bg text-urg border-urg-line",
   semi: "bg-semi-bg text-semi border-semi-line",
   rout: "bg-rout-bg text-rout border-rout-line",
   teal: "bg-teal-50 text-teal-700 border-teal-200",
@@ -279,9 +280,9 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
   );
 }
 
-export function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: ReactNode; tone?: "crit" | "semi" | "rout" | "teal" }) {
+export function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: ReactNode; tone?: "crit" | "urg" | "semi" | "rout" | "teal" }) {
   const T = useT();
-  const color = tone ? { crit: "text-crit", semi: "text-semi", rout: "text-rout", teal: "text-teal-700" }[tone] : "text-ink";
+  const color = tone ? { crit: "text-crit", urg: "text-urg", semi: "text-semi", rout: "text-rout", teal: "text-teal-700" }[tone] : "text-ink";
   return (
     <Card className="px-4 py-3">
       <p className="text-xs font-medium tracking-wide text-muted uppercase">{T(label)}</p>

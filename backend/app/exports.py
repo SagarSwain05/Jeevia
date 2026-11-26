@@ -12,7 +12,7 @@ DISCLAIMER = (
     "Triage support only. Not a diagnosis. All content must be reviewed by a qualified medical "
     "professional before any clinical decision."
 )
-LABEL = {"red": "Critical", "yellow": "Semi-urgent", "green": "Routine"}
+LABEL = {"red": "Critical", "orange": "Urgent", "yellow": "Semi-urgent", "green": "Non-urgent"}
 
 
 def _dt(s) -> str:

@@ -57,21 +57,21 @@ def build_note(*, intake: dict, patient, hits: list[dict], files: list, history:
 
     def vsrc(label: str) -> dict:
         if voice and label in voice["text"].lower():
-            return {"kind": "transcript", "engine": "IndicConformer ASR", "transcript_excerpt": voice["text"], "original_excerpt": voice["original_text"]}
-        return {"kind": "manual", "engine": "Nurse entry at kiosk"}
+            return {"kind": "transcript", "engine": "Browser speech recognition", "transcript_excerpt": voice["text"], "original_excerpt": voice["original_text"]}
+        return {"kind": "manual", "engine": "Entered at check-in"}
 
     if v.get("bp_systolic") and v.get("bp_diastolic"):
         vitals.append({"id": _vid(), "label": "Blood pressure", "value": f"{_fmt(v['bp_systolic'])}/{_fmt(v['bp_diastolic'])}", "unit": "mmHg", "status": _status("sys", v["bp_systolic"]), "needs_check": False, "source": vsrc("bp")})
     if v.get("pulse"):
-        vitals.append({"id": _vid(), "label": "Pulse", "value": _fmt(v["pulse"]), "unit": "bpm", "status": _status("pulse", v["pulse"]), "needs_check": False, "source": {"kind": "sensor", "engine": "Pulse oximeter"}})
+        vitals.append({"id": _vid(), "label": "Pulse", "value": _fmt(v["pulse"]), "unit": "bpm", "status": _status("pulse", v["pulse"]), "needs_check": False, "source": {"kind": "manual", "engine": "Entered at check-in"}})
     if v.get("spo2"):
-        vitals.append({"id": _vid(), "label": "SpO₂", "value": _fmt(v["spo2"]), "unit": "%", "status": _status("spo2", v["spo2"]), "needs_check": v["spo2"] < 90, "source": {"kind": "sensor", "engine": "Pulse oximeter"}})
+        vitals.append({"id": _vid(), "label": "SpO₂", "value": _fmt(v["spo2"]), "unit": "%", "status": _status("spo2", v["spo2"]), "needs_check": v["spo2"] < 90, "source": {"kind": "manual", "engine": "Entered at check-in"}})
     if v.get("temp_f"):
-        vitals.append({"id": _vid(), "label": "Temperature", "value": _fmt(v["temp_f"]), "unit": "°F", "status": _status("temp", v["temp_f"]), "needs_check": False, "source": {"kind": "sensor", "engine": "IR thermometer"}})
+        vitals.append({"id": _vid(), "label": "Temperature", "value": _fmt(v["temp_f"]), "unit": "°F", "status": _status("temp", v["temp_f"]), "needs_check": False, "source": {"kind": "manual", "engine": "Entered at check-in"}})
     if v.get("resp_rate"):
-        vitals.append({"id": _vid(), "label": "Resp. rate", "value": _fmt(v["resp_rate"]), "unit": "/min", "status": _status("rr", v["resp_rate"]), "needs_check": False, "source": {"kind": "manual", "engine": "Nurse count"}})
+        vitals.append({"id": _vid(), "label": "Resp. rate", "value": _fmt(v["resp_rate"]), "unit": "/min", "status": _status("rr", v["resp_rate"]), "needs_check": False, "source": {"kind": "manual", "engine": "Entered at check-in"}})
     if v.get("glucose"):
-        vitals.append({"id": _vid(), "label": "Glucose (POC)", "value": _fmt(v["glucose"]), "unit": "mg/dL", "status": _status("glucose", v["glucose"]), "needs_check": False, "source": {"kind": "sensor", "engine": "Glucometer"}})
+        vitals.append({"id": _vid(), "label": "Glucose (POC)", "value": _fmt(v["glucose"]), "unit": "mg/dL", "status": _status("glucose", v["glucose"]), "needs_check": False, "source": {"kind": "manual", "engine": "Entered at check-in"}})
 
     for f in files:
         if f.kind != "report":
@@ -91,7 +91,7 @@ def build_note(*, intake: dict, patient, hits: list[dict], files: list, history:
                 "needs_check": False,
                 "source": {
                     "kind": "image_crop",
-                    "engine": "PaddleOCR + parrotlet layout (handwriting)" if sample.get("handwritten") else "PaddleOCR + parrotlet layout",
+                    "engine": "Sample report (synthetic values)",
                     "file_id": f.id,
                     "bbox": f.boxes[i] if f.boxes and i < len(f.boxes) else None,
                     "crop_text": f"{row['test']}  {row['value']} {row['unit']}",
@@ -104,20 +104,25 @@ def build_note(*, intake: dict, patient, hits: list[dict], files: list, history:
                     for x in vitals:
                         if x["label"] == "Blood pressure":
                             x["needs_check"] = True
-                    disagreements.append({"field": "Blood pressure", "values": [{"engine": "Kiosk reading", "value": f"{kiosk} mmHg"}, {"engine": "OCR from card", "value": f"{row['value']} mmHg"}], "action": "Needs checking — re-measure during examination"})
+                    disagreements.append({"field": "Blood pressure", "values": [{"engine": "Kiosk reading", "value": f"{kiosk} mmHg"}, {"engine": "Sample report", "value": f"{row['value']} mmHg"}], "action": "Needs checking — re-measure during examination"})
             if row.get("field") == "glucose" and v.get("glucose") and abs(v["glucose"] - float(row["value"])) > 40:
                 ev["needs_check"] = True
-                disagreements.append({"field": "Blood glucose", "values": [{"engine": "Glucometer today", "value": f"{_fmt(v['glucose'])} mg/dL"}, {"engine": "OCR from slip", "value": f"{row['value']} mg/dL"}], "action": "Needs checking — confirm date of the lab slip"})
+                disagreements.append({"field": "Blood glucose", "values": [{"engine": "Entered today", "value": f"{_fmt(v['glucose'])} mg/dL"}, {"engine": "Sample report", "value": f"{row['value']} mg/dL"}], "action": "Needs checking — confirm date of the lab slip"})
             labs.append(ev)
 
     for h in hits:
         if h["urgency"] == "green":
             continue
-        flags.append({"code": h["rule_id"], "label": h["description"], "severity": "critical" if h["urgency"] == "red" else "warning", "reason": f"{h['protocol']} rule {h['rule_id']} matched on intake data"})
+        flags.append({"code": h["rule_id"], "label": h["description"], "severity": "critical" if h["urgency"] in ("red", "orange") else "warning", "reason": f"{h['protocol']} rule {h['rule_id']} matched on intake data"})
     for d in disagreements:
         flags.append({"code": "DISAGREE", "label": f"{d['field']}: sources disagree", "severity": "warning", "reason": d["action"]})
     if voice and not voice.get("confirmed_by_readback"):
         flags.append({"code": "ASR-UNCONFIRMED", "label": "Voice transcript not confirmed by read-back", "severity": "warning", "reason": "Patient skipped the spoken confirmation step"})
+    # The rules read English plus common Hindi / Odia words; nothing translates free text first. Make sure a person reads it.
+    own_words = [s for s in intake.get("symptoms", []) if s.get("language", "en") != "en" or re.search(r"[^\x00-\x7F]", s.get("text", ""))]
+    if own_words:
+        langs = ", ".join(sorted({s.get("language", "?").upper() for s in own_words}))
+        flags.append({"code": "LANG-REVIEW", "label": "Patient's own words need reading", "severity": "warning", "reason": f"Free text in {langs} — the rules check only common keywords; read the patient's words before relying on the urgency"})
     if proxy:
         flags.append({"code": "PROXY", "label": "History given by a proxy", "severity": "info", "reason": "Consent and history captured from a family member or caregiver"})
     if intake.get("captured_offline"):

@@ -38,7 +38,7 @@ import { DEMO_OTP, SEED_COHORTS, SEED_FACILITIES, SEED_HISTORY, SEED_PATIENTS, S
 import { buildExport } from "@/lib/export";
 
 const DB_KEY = "jeevia.mockdb.v4";
-const ESCALATE_AFTER_MIN: Record<Urgency, number | null> = { red: 15, yellow: 60, green: null };
+const ESCALATE_AFTER_MIN: Record<Urgency, number | null> = { red: 15, orange: 30, yellow: 60, green: null };
 const RETENTION_HOURS = { audio: 24, image: 72, report: 168 };
 
 interface StoredFile extends FileObject {
@@ -647,6 +647,7 @@ export const mockApi: JeeviaApi = {
         today_total: list.length,
         by_urgency: {
           red: list.filter((e) => e.urgency === "red").length,
+          orange: list.filter((e) => e.urgency === "orange").length,
           yellow: list.filter((e) => e.urgency === "yellow").length,
           green: list.filter((e) => e.urgency === "green").length,
         },
@@ -859,6 +860,57 @@ export const mockApi: JeeviaApi = {
       return { ...publicUser(u), is_active: u.active !== false };
     }),
 
+  approveStaff: (id, approve) =>
+    withDb(async (d) => {
+      const me = await current(d);
+      requireRole(me, ["supervisor"]);
+      const u = d.users.find((x) => x.id === id && x.facility_id === me.facility_id);
+      if (!u) throw new ApiError(404, "Staff member not found");
+      const out = { ...publicUser(u), approval_status: approve ? ("approved" as const) : ("rejected" as const), approved_by: me.name };
+      await audit(d, me, "UPDATE", "user", u.id, `${u.name} ${approve ? "approved" : "declined"}`);
+      return out;
+    }),
+  listOrgStaff: async () => [],
+  referralByCode: async () => {
+    throw new ApiError(501, "Referral IDs need the live API");
+  },
+  acceptReferral: async () => {
+    throw new ApiError(501, "Referral IDs need the live API");
+  },
+  listDepartments: async () => [],
+  departmentCatalog: async () => [],
+  addDepartment: async () => {
+    throw new ApiError(501, "Departments need the live API");
+  },
+  updateDepartment: async () => {
+    throw new ApiError(501, "Departments need the live API");
+  },
+  departmentLoad: async () => [],
+  assignEncounter: async () => {
+    throw new ApiError(501, "Routing needs the live API");
+  },
+  assignmentHistory: async () => [],
+  startConsultation: async () => {
+    throw new ApiError(501, "Treatment records need the live API");
+  },
+  recordTreatment: async () => {
+    throw new ApiError(501, "Treatment records need the live API");
+  },
+  summaryStatus: async () => ({ ready: 0, pending: 0, stale: 0, running: false, provider: "none" }),
+  runSummaries: async () => ({ ready: 0, pending: 0, stale: 0, running: false, provider: "none" }),
+  scenarios: async () => [],
+  chooseFacilities: async () => [],
+  updateMyProfile: async () => {
+    throw new ApiError(501, "Profiles need the live API");
+  },
+  recentDocuments: async () => [],
+  syncIntakes: async () => {
+    throw new ApiError(404, "Batch sync needs the live API");
+  },
+  approveOrgStaff: async () => {
+    throw new ApiError(501, "Approving staff needs the live API");
+  },
+
   correctPatient: (id, patch) =>
     withDb(async (d) => {
       const me = await current(d);
@@ -1011,7 +1063,7 @@ export const mockApi: JeeviaApi = {
       const me = await current(d);
       requireRole(me, REVIEWER_ROLES);
       await autoEscalate(d);
-      const rank: Record<Urgency, number> = { red: 0, yellow: 1, green: 2 };
+      const rank: Record<Urgency, number> = { red: 0, orange: 1, yellow: 2, green: 3 };
       return d.encounters
         .filter((e) => e.facility_id === facilityId && ["queued", "in_review", "escalated"].includes(e.status))
         .map((e) => ({

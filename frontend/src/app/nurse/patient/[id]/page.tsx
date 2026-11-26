@@ -12,6 +12,7 @@ import { toast } from "@/components/ui/toast";
 import { NoteView, UrgencyBadge, urgencyBar } from "@/components/triage/note";
 import { useFile } from "@/components/triage/source";
 import { ObservationForm, ObservationList } from "@/components/triage/observations";
+import { ReferralInBanner, RoutingCard } from "@/components/triage/care";
 import { langByCode } from "@/lib/i18n/languages";
 
 function FileThumb({ id }: { id: string }) {
@@ -107,6 +108,8 @@ export default function NursePatient() {
         </div>
       </Card>
 
+      <ReferralInBanner enc={enc} caseBase="/nurse/patient" />
+      <RoutingCard enc={enc} onChange={setData} />
       <div className="mt-4 grid gap-4 lg:grid-cols-[420px_1fr]">
         <div className="space-y-4">
           <ObservationForm enc={enc} onSaved={setData} compact />

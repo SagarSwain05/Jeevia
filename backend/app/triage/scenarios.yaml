@@ -1,0 +1,361 @@
+# Pre-coded intake scenarios (no AI at intake). The patient picks one or more; their questions are merged
+# (cross-selection) and asked in order. Answers are stored in English (the canonical text below) so the rules
+# can match them exactly; hi / or are what the patient sees and hears.
+#
+#   flag: red | orange | yellow  → that answer fires a fixed rule (SC-<key>-<qid>) with that urgency.
+#   departments: where the visit is routed first (see app/routing.py); EMER is added for red automatically.
+#   high_complexity: route to doctor review and ask for every recent report (cancer, complications …).
+#   category: normal | maternal | chronic  (visit type, drives the maternal / chronic branches).
+#   ages / sex: only offered to matching patients.
+scenarios:
+  - key: fever
+    code: SC0
+    icon: thermometer
+    label: { en: Fever, hi: बुखार, or: ଜ୍ୱର }
+    category: normal
+    departments: [GEN, MED]
+    questions:
+      - qid: fever_high
+        q: { en: "How high is the fever?", hi: "बुखार कितना तेज़ है?", or: "ଜ୍ୱର କେତେ ଅଧିକ?" }
+        options:
+          - { en: "Mild — feels warm", hi: "हल्का — शरीर गरम", or: "ସାମାନ୍ୟ — ଦେହ ଗରମ" }
+          - { en: "High — shivering or very hot", hi: "तेज़ — कंपकंपी या बहुत गरम", or: "ଅଧିକ — ଥରିବା ବା ବହୁତ ଗରମ" }
+          - { en: "Not measured", hi: "नापा नहीं", or: "ମପା ହୋଇନାହିଁ" }
+      - qid: fever_bleed
+        q: { en: "Any rash, bleeding gums or black stools?", hi: "कोई दाने, मसूड़ों से खून या काला मल?", or: "କୌଣସି ଦାଗ, ମାଢ଼ିରୁ ରକ୍ତ ବା କଳା ଝାଡ଼ା?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Rash", hi: "दाने", or: "ଦାଗ" }
+          - { en: "Bleeding gums or black stools", hi: "मसूड़ों से खून या काला मल", or: "ମାଢ଼ିରୁ ରକ୍ତ ବା କଳା ଝାଡ଼ା", flag: orange, why: "Fever with bleeding signs (possible dengue warning sign)" }
+      - qid: fever_confused
+        q: { en: "Is the person confused, very drowsy or has a stiff neck?", hi: "क्या व्यक्ति भ्रमित, बहुत सुस्त है या गर्दन अकड़ी है?", or: "ବ୍ୟକ୍ତି ବିଭ୍ରାନ୍ତ, ବହୁତ ଝିମେଇ ବା ବେକ ଟାଣ ଅଛି କି?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — confused, drowsy or stiff neck", hi: "हाँ — भ्रमित, सुस्त या गर्दन अकड़ी", or: "ହଁ — ବିଭ୍ରାନ୍ତ, ଝିମେଇ ବା ବେକ ଟାଣ", flag: red, why: "Fever with altered sensorium or neck stiffness" }
+
+  - key: cough_cold
+    code: SC1
+    icon: wind
+    label: { en: "Cough or cold", hi: "खांसी या जुकाम", or: "କାଶ ବା ଥଣ୍ଡା" }
+    category: normal
+    departments: [GEN, ENT]
+    questions:
+      - qid: cough_weeks
+        q: { en: "How long has the cough been there?", hi: "खांसी कब से है?", or: "କାଶ କେବେଠୁ ଅଛି?" }
+        options:
+          - { en: "Less than 2 weeks", hi: "2 हफ्ते से कम", or: "2 ସପ୍ତାହରୁ କମ୍" }
+          - { en: "2 weeks or more", hi: "2 हफ्ते या ज़्यादा", or: "2 ସପ୍ତାହ ବା ଅଧିକ", flag: yellow, why: "Cough for 2 weeks or more (TB screening needed)" }
+      - qid: cough_blood
+        q: { en: "Any blood in the sputum?", hi: "बलगम में खून?", or: "କଫରେ ରକ୍ତ?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — blood in sputum", hi: "हाँ — बलगम में खून", or: "ହଁ — କଫରେ ରକ୍ତ", flag: orange, why: "Blood in sputum" }
+
+  - key: breathing
+    code: SC2
+    icon: lungs
+    label: { en: "Breathing difficulty", hi: "सांस लेने में तकलीफ़", or: "ନିଶ୍ୱାସ ନେବାରେ କଷ୍ଟ" }
+    category: normal
+    departments: [PULM, MED, GEN]
+    questions:
+      - qid: breath_speech
+        q: { en: "Can the patient speak a full sentence without stopping for breath?", hi: "क्या मरीज़ बिना रुके पूरा वाक्य बोल सकता है?", or: "ରୋଗୀ ନ ଅଟକି ପୂରା ବାକ୍ୟ କହିପାରୁଛନ୍ତି କି?" }
+        options:
+          - { en: "Yes", hi: "हाँ", or: "ହଁ" }
+          - { en: "No — difficulty breathing while talking", hi: "नहीं — बोलते समय सांस फूलती है", or: "ନାହିଁ — କଥା କହିବା ବେଳେ ନିଶ୍ୱାସ କଷ୍ଟ", flag: red, why: "Cannot complete sentences (severe breathlessness)" }
+      - qid: breath_lips
+        q: { en: "Are the lips or fingertips bluish?", hi: "क्या होंठ या उंगलियाँ नीली हैं?", or: "ଓଠ ବା ଆଙ୍ଗୁଠି ନୀଳ ଦେଖାଯାଉଛି କି?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — bluish lips or fingers", hi: "हाँ — नीले होंठ या उंगलियाँ", or: "ହଁ — ନୀଳ ଓଠ ବା ଆଙ୍ଗୁଠି", flag: red, why: "Cyanosis reported" }
+      - qid: breath_wheeze
+        q: { en: "Known asthma or COPD?", hi: "पहले से दमा या सीओपीडी?", or: "ଆଗରୁ ଆଜମା ବା COPD?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — asthma or COPD", hi: "हाँ — दमा या सीओपीडी", or: "ହଁ — ଆଜମା ବା COPD" }
+
+  - key: chest_pain
+    code: SC3
+    icon: heart
+    label: { en: "Chest pain", hi: "सीने में दर्द", or: "ଛାତି ଯନ୍ତ୍ରଣା" }
+    category: normal
+    departments: [CARD, MED, GEN]
+    ages: [12, 120]
+    questions:
+      - qid: chest_radiation
+        q: { en: "Does the pain spread to the arm, jaw or back?", hi: "क्या दर्द बांह, जबड़े या पीठ तक जाता है?", or: "ଯନ୍ତ୍ରଣା ହାତ, ଜହ୍ନ ବା ପିଠିକୁ ଯାଉଛି କି?" }
+        options:
+          - { en: "Yes — spreads to arm / jaw", hi: "हाँ — बांह / जबड़े तक जाता है", or: "ହଁ — ହାତ / ଜହ୍ନକୁ ଯାଉଛି", flag: red, why: "Chest pain spreading to arm, jaw or back" }
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Not sure", hi: "पता नहीं", or: "ଜଣାନାହିଁ" }
+      - qid: chest_sweat
+        q: { en: "Is there sweating or feeling faint with the pain?", hi: "क्या दर्द के साथ पसीना या चक्कर है?", or: "ଯନ୍ତ୍ରଣା ସହ ଝାଳ ବା ମୁଣ୍ଡ ବୁଲାଉଛି କି?" }
+        options:
+          - { en: "Yes — sweating", hi: "हाँ — पसीना", or: "ହଁ — ଝାଳ", flag: red, why: "Chest pain with sweating or faintness" }
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+
+  - key: stomach
+    code: SC4
+    icon: stomach
+    label: { en: "Stomach / digestion (pain, vomiting, loose motions, gas)", hi: "पेट / पाचन (दर्द, उल्टी, दस्त, गैस)", or: "ପେଟ / ହଜମ (ଯନ୍ତ୍ରଣା, ବାନ୍ତି, ଝାଡ଼ା, ଗ୍ୟାସ)" }
+    category: normal
+    departments: [GEN, SURG]
+    questions:
+      - qid: abd_where
+        q: { en: "Where is the pain?", hi: "दर्द कहाँ है?", or: "ଯନ୍ତ୍ରଣା କେଉଁଠି?" }
+        options:
+          - { en: "No pain", hi: "दर्द नहीं", or: "ଯନ୍ତ୍ରଣା ନାହିଁ" }
+          - { en: "Upper", hi: "ऊपर", or: "ଉପରେ" }
+          - { en: "Lower right", hi: "नीचे दाईं ओर", or: "ତଳ ଡାହାଣ" }
+          - { en: "Lower left", hi: "नीचे बाईं ओर", or: "ତଳ ବାମ" }
+          - { en: "All over", hi: "पूरे पेट में", or: "ସାରା ପେଟରେ" }
+      - qid: abd_blood
+        q: { en: "Any blood in vomit or stool?", hi: "उल्टी या मल में खून?", or: "ବାନ୍ତି ବା ଝାଡ଼ାରେ ରକ୍ତ?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — blood in vomit or stool", hi: "हाँ — उल्टी या मल में खून", or: "ହଁ — ବାନ୍ତି ବା ଝାଡ଼ାରେ ରକ୍ତ", flag: red, why: "Blood in vomit or stool" }
+      - qid: dehyd
+        q: { en: "Dry mouth, sunken eyes or passing very little urine?", hi: "मुँह सूखा, आँखें धंसी या पेशाब बहुत कम?", or: "ପାଟି ଶୁଖିଲା, ଆଖି ପଶିଯାଇଛି ବା ପରିସ୍ରା କମ୍?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — sunken eyes / dry mouth", hi: "हाँ — धंसी आँखें / सूखा मुँह", or: "ହଁ — ଆଖି ପଶିଛି / ପାଟି ଶୁଖିଛି", flag: orange, why: "Signs of dehydration" }
+
+  - key: skin
+    code: SC5
+    icon: sparkles
+    label: { en: "Skin rash, itching or wound", hi: "त्वचा पर दाने, खुजली या घाव", or: "ଚର୍ମରେ ଦାଗ, କୁଣ୍ଡେଇ ବା ଘା" }
+    category: normal
+    departments: [DERM, GEN]
+    questions:
+      - qid: skin_spread
+        q: { en: "Is it spreading fast, with fever or swelling of the face?", hi: "क्या यह तेज़ी से फैल रहा है, बुखार या चेहरे पर सूजन के साथ?", or: "ଏହା ଶୀଘ୍ର ବ୍ୟାପୁଛି କି, ଜ୍ୱର ବା ମୁହଁ ଫୁଲା ସହ?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — spreading fast or face swelling", hi: "हाँ — तेज़ी से फैल रहा या चेहरा सूजा", or: "ହଁ — ଶୀଘ୍ର ବ୍ୟାପୁଛି ବା ମୁହଁ ଫୁଲିଛି", flag: orange, why: "Rapidly spreading rash or facial swelling" }
+      - qid: skin_breath
+        q: { en: "Any difficulty breathing or swallowing with the rash?", hi: "दाने के साथ सांस या निगलने में तकलीफ़?", or: "ଦାଗ ସହ ନିଶ୍ୱାସ ବା ଗିଳିବାରେ କଷ୍ଟ?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — breathing or swallowing difficulty", hi: "हाँ — सांस या निगलने में तकलीफ़", or: "ହଁ — ନିଶ୍ୱାସ ବା ଗିଳିବାରେ କଷ୍ଟ", flag: red, why: "Rash with breathing or swallowing difficulty (possible anaphylaxis)" }
+
+  - key: injury
+    code: SC6
+    icon: bandage
+    label: { en: "Injury, fall or burn", hi: "चोट, गिरना या जलना", or: "ଆଘାତ, ଖସିପଡ଼ିବା ବା ପୋଡ଼ା" }
+    category: normal
+    departments: [ORTH, SURG, BURN, GEN]
+    questions:
+      - qid: inj_loc
+        q: { en: "Did the person faint or hit their head?", hi: "क्या व्यक्ति बेहोश हुआ या सिर में चोट लगी?", or: "ବ୍ୟକ୍ତି ଅଜ୍ଞାନ ହେଲେ ବା ମୁଣ୍ଡରେ ଆଘାତ ଲାଗିଲା କି?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — fainted / head injury", hi: "हाँ — बेहोश / सिर में चोट", or: "ହଁ — ଅଜ୍ଞାନ / ମୁଣ୍ଡରେ ଆଘାତ", flag: orange, why: "Head injury or loss of consciousness" }
+      - qid: inj_bleed
+        q: { en: "Is there bleeding that does not stop with pressure?", hi: "क्या दबाने पर भी खून नहीं रुक रहा?", or: "ଚାପିଲେ ମଧ୍ୟ ରକ୍ତ ବନ୍ଦ ହେଉନି କି?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — bleeding not stopping", hi: "हाँ — खून नहीं रुक रहा", or: "ହଁ — ରକ୍ତ ବନ୍ଦ ହେଉନି", flag: red, why: "Uncontrolled bleeding" }
+      - qid: inj_burn
+        q: { en: "If burnt: how large is the burn?", hi: "अगर जला है: जलन कितनी बड़ी है?", or: "ଯଦି ପୋଡ଼ିଛି: ପୋଡ଼ା କେତେ ବଡ଼?" }
+        options:
+          - { en: "Not a burn", hi: "जला नहीं", or: "ପୋଡ଼ା ନୁହେଁ" }
+          - { en: "Small (smaller than the palm)", hi: "छोटा (हथेली से छोटा)", or: "ଛୋଟ (ପାପୁଲିଠାରୁ ଛୋଟ)" }
+          - { en: "Large, or on face / hands / private parts", hi: "बड़ा, या चेहरे / हाथ / गुप्तांग पर", or: "ବଡ଼, ବା ମୁହଁ / ହାତ / ଗୁପ୍ତାଙ୍ଗରେ", flag: orange, why: "Large burn or burn of a special area" }
+
+  - key: headache
+    code: SC7
+    icon: brain
+    label: { en: "Headache or dizziness", hi: "सिरदर्द या चक्कर", or: "ମୁଣ୍ଡବିନ୍ଧା ବା ମୁଣ୍ଡ ବୁଲାଇବା" }
+    category: normal
+    departments: [NEUR, MED, GEN]
+    questions:
+      - qid: head_sudden
+        q: { en: "Was it sudden and the worst headache ever?", hi: "क्या यह अचानक और अब तक का सबसे तेज़ सिरदर्द है?", or: "ଏହା ହଠାତ୍ ଏବଂ ଏଯାଏଁର ସବୁଠୁ ଖରାପ ମୁଣ୍ଡବିନ୍ଧା କି?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — sudden, worst ever", hi: "हाँ — अचानक, सबसे तेज़", or: "ହଁ — ହଠାତ୍, ସବୁଠୁ ଖରାପ", flag: red, why: "Sudden severe ('thunderclap') headache" }
+      - qid: head_weak
+        q: { en: "Any weakness of one side, slurred speech or drooping face?", hi: "एक तरफ़ कमज़ोरी, लड़खड़ाती बोली या चेहरा टेढ़ा?", or: "ଗୋଟିଏ ପାର୍ଶ୍ୱ ଦୁର୍ବଳ, କଥା ଅସ୍ପଷ୍ଟ ବା ମୁହଁ ବଙ୍କା?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — one-sided weakness or slurred speech", hi: "हाँ — एक तरफ़ कमज़ोरी या लड़खड़ाती बोली", or: "ହଁ — ଗୋଟିଏ ପାର୍ଶ୍ୱ ଦୁର୍ବଳ ବା ଅସ୍ପଷ୍ଟ କଥା", flag: red, why: "Possible stroke signs" }
+
+  - key: weakness
+    code: SC8
+    icon: battery
+    label: { en: "Body ache, weakness or tiredness", hi: "बदन दर्द, कमज़ोरी या थकान", or: "ଦେହ ଯନ୍ତ୍ରଣା, ଦୁର୍ବଳତା ବା କ୍ଲାନ୍ତି" }
+    category: normal
+    departments: [GEN, MED]
+    questions:
+      - qid: weak_faint
+        q: { en: "Any fainting or near-fainting?", hi: "क्या बेहोशी या बेहोश होने जैसा लगा?", or: "ଅଜ୍ଞାନ ବା ଅଜ୍ଞାନ ପରି ଲାଗିଲା କି?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — fainted or nearly fainted", hi: "हाँ — बेहोश हुआ या होने वाला था", or: "ହଁ — ଅଜ୍ଞାନ ହେଲେ ବା ହେବାକୁ ବସିଥିଲେ", flag: orange, why: "Syncope or near-syncope" }
+      - qid: weak_weight
+        q: { en: "Weight loss without trying in the last months?", hi: "पिछले महीनों में बिना कोशिश वज़न कम हुआ?", or: "ଗତ କିଛି ମାସରେ ଚେଷ୍ଟା ନକରି ଓଜନ କମିଛି?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — weight loss", hi: "हाँ — वज़न कम हुआ", or: "ହଁ — ଓଜନ କମିଛି", flag: yellow, why: "Unexplained weight loss" }
+
+  - key: diabetes
+    code: SC9
+    icon: droplet
+    label: { en: "Diabetes / sugar follow-up", hi: "मधुमेह / शुगर जाँच", or: "ମଧୁମେହ / ସୁଗାର ଯାଞ୍ଚ" }
+    category: chronic
+    condition: "Type 2 diabetes"
+    departments: [ENDO, MED, GEN]
+    questions:
+      - qid: dm_symptoms
+        q: { en: "Any very high thirst, frequent urination, confusion or vomiting today?", hi: "आज बहुत प्यास, बार-बार पेशाब, भ्रम या उल्टी?", or: "ଆଜି ବହୁତ ଶୋଷ, ବାରମ୍ବାର ପରିସ୍ରା, ବିଭ୍ରାନ୍ତି ବା ବାନ୍ତି?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Thirst / frequent urination", hi: "प्यास / बार-बार पेशाब", or: "ଶୋଷ / ବାରମ୍ବାର ପରିସ୍ରା", flag: yellow, why: "Symptoms of high blood sugar" }
+          - { en: "Confusion or vomiting", hi: "भ्रम या उल्टी", or: "ବିଭ୍ରାନ୍ତି ବା ବାନ୍ତି", flag: red, why: "Diabetic with confusion or vomiting (possible DKA / hypoglycaemia)" }
+      - qid: dm_foot
+        q: { en: "Any foot wound, blackening or numbness?", hi: "पैर में घाव, कालापन या सुन्नपन?", or: "ପାଦରେ ଘା, କଳା ପଡ଼ିବା ବା ଅବଶ?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — foot wound or blackening", hi: "हाँ — पैर में घाव या कालापन", or: "ହଁ — ପାଦରେ ଘା ବା କଳା", flag: orange, why: "Diabetic foot problem", complex: true }
+      - qid: dm_complication
+        q: { en: "Known kidney, eye or heart problems from diabetes?", hi: "मधुमेह से किडनी, आँख या दिल की समस्या?", or: "ମଧୁମେହରୁ କିଡ୍ନି, ଆଖି ବା ହୃଦୟ ସମସ୍ୟା?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — complications", hi: "हाँ — जटिलताएँ", or: "ହଁ — ଜଟିଳତା", complex: true }
+
+  - key: blood_pressure
+    code: SC10
+    icon: gauge
+    label: { en: "Blood pressure follow-up", hi: "ब्लड प्रेशर जाँच", or: "ରକ୍ତଚାପ ଯାଞ୍ଚ" }
+    category: chronic
+    condition: "Hypertension"
+    departments: [MED, CARD, GEN]
+    questions:
+      - qid: bp_symptoms
+        q: { en: "Any severe headache, chest pain or blurred vision now?", hi: "अभी तेज़ सिरदर्द, सीने में दर्द या धुंधला दिखना?", or: "ଏବେ ଅଧିକ ମୁଣ୍ଡବିନ୍ଧା, ଛାତି ଯନ୍ତ୍ରଣା ବା ଝାପସା ଦେଖାଯିବା?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — severe headache, chest pain or blurred vision", hi: "हाँ — तेज़ सिरदर्द, सीने में दर्द या धुंधला दिखना", or: "ହଁ — ଅଧିକ ମୁଣ୍ଡବିନ୍ଧା, ଛାତି ଯନ୍ତ୍ରଣା ବା ଝାପସା", flag: orange, why: "High BP with warning symptoms" }
+      - qid: bp_meds
+        q: { en: "Are you taking your BP medicines regularly?", hi: "क्या आप BP की दवा नियमित ले रहे हैं?", or: "ଆପଣ BP ଔଷଧ ନିୟମିତ ନେଉଛନ୍ତି କି?" }
+        options:
+          - { en: "Yes", hi: "हाँ", or: "ହଁ" }
+          - { en: "Sometimes miss", hi: "कभी-कभी छूट जाती है", or: "ବେଳେବେଳେ ଛାଡ଼ିଯାଏ" }
+          - { en: "Stopped", hi: "बंद कर दी", or: "ବନ୍ଦ କରିଦେଇଛି" }
+
+  - key: pregnancy
+    code: SC11
+    icon: baby
+    label: { en: "Pregnancy check-up or problem", hi: "गर्भावस्था जाँच या समस्या", or: "ଗର୍ଭାବସ୍ଥା ଯାଞ୍ଚ ବା ସମସ୍ୟା" }
+    category: maternal
+    sex: F
+    ages: [12, 55]
+    departments: [OBGY, GEN]
+    questions:
+      - qid: mat_movement
+        q: { en: "Is the baby moving as usual today?", hi: "क्या बच्चा आज सामान्य रूप से हिल रहा है?", or: "ଶିଶୁ ଆଜି ସାଧାରଣ ଭଳି ହଲୁଛି କି?" }
+        options:
+          - { en: "Yes", hi: "हाँ", or: "ହଁ" }
+          - { en: "Less than usual — reduced movement", hi: "कम — हलचल कम", or: "କମ୍ — ହଲଚଲ କମ୍", flag: red, why: "Reduced fetal movement" }
+          - { en: "Not yet felt (early pregnancy)", hi: "अभी महसूस नहीं (शुरुआती गर्भ)", or: "ଏଯାଏଁ ଅନୁଭବ ହୋଇନି (ପ୍ରାରମ୍ଭିକ ଗର୍ଭ)" }
+      - qid: mat_bleed
+        q: { en: "Any bleeding or fluid leaking?", hi: "कोई खून या पानी आना?", or: "କୌଣସି ରକ୍ତ ବା ପାଣି ବାହାରିବା?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — bleeding", hi: "हाँ — खून", or: "ହଁ — ରକ୍ତ", flag: red, why: "Bleeding in pregnancy" }
+          - { en: "Fluid leaking", hi: "पानी आ रहा है", or: "ପାଣି ବାହାରୁଛି", flag: orange, why: "Fluid leaking in pregnancy" }
+      - qid: mat_vision
+        q: { en: "Any severe headache, blurred vision or swelling of face / hands?", hi: "तेज़ सिरदर्द, धुंधला दिखना या चेहरे / हाथों में सूजन?", or: "ଅଧିକ ମୁଣ୍ଡବିନ୍ଧା, ଝାପସା ଦେଖାଯିବା ବା ମୁହଁ / ହାତ ଫୁଲା?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — blurred vision or severe headache", hi: "हाँ — धुंधला दिखना या तेज़ सिरदर्द", or: "ହଁ — ଝାପସା ବା ଅଧିକ ମୁଣ୍ଡବିନ୍ଧା", flag: orange, why: "Pre-eclampsia warning symptoms" }
+
+  - key: child
+    code: SC12
+    icon: child
+    label: { en: "Child unwell (under 5)", hi: "बच्चा बीमार (5 साल से छोटा)", or: "ଶିଶୁ ଅସୁସ୍ଥ (5 ବର୍ଷରୁ କମ୍)" }
+    category: normal
+    ages: [0, 4]
+    departments: [PAED, GEN]
+    questions:
+      - qid: child_danger
+        q: { en: "Is the child able to drink or breastfeed?", hi: "क्या बच्चा पी या दूध पी सकता है?", or: "ଶିଶୁ ପିଇପାରୁଛି ବା ସ୍ତନ୍ୟପାନ କରିପାରୁଛି କି?" }
+        options:
+          - { en: "Yes", hi: "हाँ", or: "ହଁ" }
+          - { en: "No — unable to drink", hi: "नहीं — पी नहीं पा रहा", or: "ନାହିଁ — ପିଇପାରୁନି", flag: red, why: "Child unable to drink (IMCI danger sign)" }
+          - { en: "Vomits everything", hi: "सब उल्टी कर देता है", or: "ସବୁ ବାନ୍ତି କରିଦେଉଛି", flag: red, why: "Child vomits everything (IMCI danger sign)" }
+      - qid: child_sleepy
+        q: { en: "Is the child unusually sleepy or hard to wake?", hi: "क्या बच्चा असामान्य रूप से सुस्त है या जगाना मुश्किल है?", or: "ଶିଶୁ ଅସାଧାରଣ ଭାବେ ଝିମେଇ ବା ଉଠାଇବା କଷ୍ଟ କି?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — very sleepy", hi: "हाँ — बहुत सुस्त", or: "ହଁ — ବହୁତ ଝିମେଇ", flag: red, why: "Lethargic child (IMCI danger sign)" }
+      - qid: child_breath
+        q: { en: "Fast breathing or chest pulling in?", hi: "तेज़ सांस या पसली चलना?", or: "ଜୋରରେ ନିଶ୍ୱାସ ବା ଛାତି ଭିତରକୁ ଟାଣି ହେବା?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — fast breathing / chest indrawing", hi: "हाँ — तेज़ सांस / पसली चलना", or: "ହଁ — ଜୋରରେ ନିଶ୍ୱାସ / ଛାତି ଭିତରକୁ", flag: orange, why: "Fast breathing or chest indrawing in a child" }
+
+  - key: ent_eye
+    code: SC13
+    icon: ear
+    label: { en: "Ear, nose, throat or eye problem", hi: "कान, नाक, गला या आँख की समस्या", or: "କାନ, ନାକ, ଗଳା ବା ଆଖି ସମସ୍ୟା" }
+    category: normal
+    departments: [ENT, OPHT, GEN]
+    questions:
+      - qid: ent_part
+        q: { en: "Which part?", hi: "कौन सा हिस्सा?", or: "କେଉଁ ଅଂଶ?" }
+        options:
+          - { en: "Ear", hi: "कान", or: "କାନ" }
+          - { en: "Nose", hi: "नाक", or: "ନାକ" }
+          - { en: "Throat", hi: "गला", or: "ଗଳା" }
+          - { en: "Eye", hi: "आँख", or: "ଆଖି" }
+      - qid: ent_sudden
+        q: { en: "Sudden loss of vision or hearing, or eye injury?", hi: "अचानक दिखना या सुनना बंद, या आँख में चोट?", or: "ହଠାତ୍ ଦେଖିବା ବା ଶୁଣିବା ବନ୍ଦ, ବା ଆଖିରେ ଆଘାତ?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — sudden loss or eye injury", hi: "हाँ — अचानक बंद या आँख में चोट", or: "ହଁ — ହଠାତ୍ ବନ୍ଦ ବା ଆଖିରେ ଆଘାତ", flag: orange, why: "Sudden loss of vision / hearing or eye injury" }
+
+  - key: urine
+    code: SC14
+    icon: flask
+    label: { en: "Urine problem", hi: "पेशाब की समस्या", or: "ପରିସ୍ରା ସମସ୍ୟା" }
+    category: normal
+    departments: [GEN, MED]
+    questions:
+      - qid: urine_type
+        q: { en: "What is the problem?", hi: "क्या समस्या है?", or: "କ’ଣ ସମସ୍ୟା?" }
+        options:
+          - { en: "Burning or frequent urination", hi: "जलन या बार-बार पेशाब", or: "ଜଳିବା ବା ବାରମ୍ବାର ପରିସ୍ରା" }
+          - { en: "Blood in urine", hi: "पेशाब में खून", or: "ପରିସ୍ରାରେ ରକ୍ତ", flag: yellow, why: "Blood in urine" }
+          - { en: "Cannot pass urine", hi: "पेशाब नहीं हो रहा", or: "ପରିସ୍ରା ହେଉନି", flag: orange, why: "Unable to pass urine" }
+
+  - key: serious_illness
+    code: SC15
+    icon: shield
+    label: { en: "Serious or long-term illness (cancer, kidney, heart, TB…)", hi: "गंभीर या पुरानी बीमारी (कैंसर, किडनी, दिल, टीबी…)", or: "ଗୁରୁତର ବା ଦୀର୍ଘକାଳୀନ ରୋଗ (କର୍କଟ, କିଡ୍ନି, ହୃଦୟ, ଯକ୍ଷ୍ମା…)" }
+    category: chronic
+    condition: "Serious / long-term illness"
+    high_complexity: true
+    departments: [MED, GEN]
+    questions:
+      - qid: serious_which
+        q: { en: "Which illness?", hi: "कौन सी बीमारी?", or: "କେଉଁ ରୋଗ?" }
+        options:
+          - { en: "Cancer", hi: "कैंसर", or: "କର୍କଟ" }
+          - { en: "Kidney disease", hi: "किडनी की बीमारी", or: "କିଡ୍ନି ରୋଗ" }
+          - { en: "Heart disease", hi: "दिल की बीमारी", or: "ହୃଦ୍‌ରୋଗ" }
+          - { en: "TB", hi: "टीबी", or: "ଯକ୍ଷ୍ମା" }
+          - { en: "Other", hi: "अन्य", or: "ଅନ୍ୟ" }
+      - qid: serious_worse
+        q: { en: "Is it worse than at the last visit?", hi: "क्या पिछली बार से ज़्यादा खराब है?", or: "ଗତଥରଠୁ ଅଧିକ ଖରାପ କି?" }
+        options:
+          - { en: "No — routine follow-up", hi: "नहीं — नियमित जाँच", or: "ନାହିଁ — ନିୟମିତ ଯାଞ୍ଚ" }
+          - { en: "Yes — worse", hi: "हाँ — ज़्यादा खराब", or: "ହଁ — ଅଧିକ ଖରାପ", flag: yellow, why: "Serious illness worse than at the last visit" }
+
+  - key: checkup
+    code: SC16
+    icon: clipboard
+    label: { en: "General check-up", hi: "सामान्य जाँच", or: "ସାଧାରଣ ଯାଞ୍ଚ" }
+    category: normal
+    departments: [GEN]
+    questions: []

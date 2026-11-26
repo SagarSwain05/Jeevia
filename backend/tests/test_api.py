@@ -133,7 +133,7 @@ def test_referral_and_exports(client, nurse, doctor):
 
 def test_queue_sorted_by_urgency(client, doctor):
     q = client.get(f"{API}/queue?facility_id=fac_phc_manikpur", headers=doctor).json()
-    ranks = [{"red": 0, "yellow": 1, "green": 2}[i["urgency"]] for i in q]
+    ranks = [{"red": 0, "orange": 1, "yellow": 2, "green": 3}[i["urgency"]] for i in q]
     assert ranks == sorted(ranks)
     assert client.get(f"{API}/queue?facility_id=fac_dh_gorakhpur", headers=doctor).status_code == 403
 
