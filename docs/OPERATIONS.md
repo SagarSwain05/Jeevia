@@ -107,7 +107,7 @@ patient's own words are data and are shown as entered.
 | `JEEVIA_OTP_PER_IP_HOUR` | 30 | OTP requests per client address (real numbers only — sample numbers never send SMS, so they neither count nor get blocked) |
 | `JEEVIA_PIN_MAX_ATTEMPTS` / `JEEVIA_PIN_LOCK_MINUTES` | 5 / 15 | Wrong PINs before a temporary lock |
 | `JEEVIA_DEMO_PIN` | 4826 | PIN of the sample staff/employer accounts |
-| `JEEVIA_CLIENT_IP_STRATEGY` | `last` | Which address counts for per-network limits. Check with `curl -H 'X-Forwarded-For: 1.2.3.4' https://jeevia-api.onrender.com/api/v1/auth/ip` — the answer must be your real address, not `1.2.3.4`. Options: `last`, `first`, `direct`, or a header name such as `cf-connecting-ip`. |
+| `JEEVIA_CLIENT_IP_STRATEGY` | `hop:3` | Which address counts for per-network limits (on Render: client → Cloudflare → Render internal hop, so the 3rd `X-Forwarded-For` entry from the right). Check with `curl -H 'X-Forwarded-For: 1.2.3.4' https://jeevia-api.onrender.com/api/v1/auth/ip` — the answer must be your real address, not `1.2.3.4`. Options: `hop:N`, `last` (= `hop:1`), `first`, `direct`, or a header name. |
 
 When a limit is hit the message says how long to wait ("try again in about 12 minutes") and the response carries a `Retry-After` header.
 

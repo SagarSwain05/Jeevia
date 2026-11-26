@@ -79,8 +79,9 @@ class Settings(BaseSettings):
     timezone: str = "Asia/Kolkata"
     # How to find the caller's address for per-network limits (see app/netaddr.py): "hop:N" = N-th
     # X-Forwarded-For entry from the right ("last" = hop:1), "first", "direct", or a header our proxy sets.
-    # Check with GET /api/v1/auth/ip. Render appends its own internal hop, so production uses hop:2.
-    client_ip_strategy: str = "hop:2"
+    # Check with GET /api/v1/auth/ip. On Render the chain is [client-written…, client, Cloudflare, Render internal],
+    # so the caller is the 3rd entry from the right (verified on production 2026-11-26).
+    client_ip_strategy: str = "hop:3"
     seed_demo: bool = True
     log_level: str = "INFO"
 

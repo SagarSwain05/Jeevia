@@ -260,7 +260,7 @@ Locally the OTP provider is `mock` (the code is shown on screen) and files go to
 | `ESCALATE_RED_MIN` / `ESCALATE_ORANGE_MIN` / `ESCALATE_YELLOW_MIN` | Auto-escalation windows | 15 / 30 / 60 |
 | `SUMMARY_PROVIDER` | Doctor-queue briefs: `template` (on the server, nothing leaves it) or `anthropic` (Claude) | `template` |
 | `ANTHROPIC_API_KEY`, `SUMMARY_MODEL`, `SUMMARY_BATCH_SIZE` | Only for `SUMMARY_PROVIDER=anthropic` | unset, `claude-opus-5-5`, 20 |
-| `CLIENT_IP_STRATEGY` | How the caller's address is read for per-network limits: `last` (right-most `X-Forwarded-For`), `first`, `direct`, or a header name | `last` |
+| `CLIENT_IP_STRATEGY` | How the caller's address is read for per-network limits: `hop:N` (N-th `X-Forwarded-For` entry from the right), `first`, `direct`, or a header name | `hop:3` |
 | `REQUIRE_BOUND_DEVICE` | Staff kiosk must be a bound device | `true` |
 | `CORS_ORIGINS`, `WEB_BASE_URL` | Web app origin; used in kiosk and share links | `https://jeevia-triage.vercel.app` |
 | `SEED_DEMO` | Seed sample data into an empty database | `true` |
