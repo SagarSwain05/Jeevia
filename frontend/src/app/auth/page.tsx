@@ -270,6 +270,8 @@ function AuthInner() {
   const [countdown, setCountdown] = useState(0);
   const [gate, setGate] = useState<PinGate | null>(null);
   const [taken, setTaken] = useState(false);
+  // Signed in with a new email: the phone / code steps are skipped, so the mobile number is asked with the details.
+  const [askPhone, setAskPhone] = useState(false);
 
   /* ── Registration state ── */
   const [stepKey, setStepKey] = useState<StepKey>("role");
@@ -383,9 +385,10 @@ function AuthInner() {
     if (!r) return;
     if (r.status === "new_user") {
       setRegToken(r.registration_token);
+      setAskPhone(byEmail);
       setMode("register");
       setStepKey("role");
-      toast(tr("Phone verified. This number is new — please register."), "info");
+      toast(byEmail ? tr("Email verified. This email is new — please register.") : tr("Phone verified. This number is new — please register."), "info");
       return;
     }
     routeExisting(r);
@@ -595,6 +598,12 @@ function AuthInner() {
                 <Label htmlFor="name">{role === "employer" ? tr("Your full name (HR / admin contact)") : tr("Full name")}</Label>
                 <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder={role === "doctor" ? tr("Deepa Sharma") : tr("Your name")} />
               </div>
+              {askPhone && (
+                <div>
+                  <Label htmlFor="ask-phone" hint={tr("(saved on your record)")}>{t("auth.phone")}</Label>
+                  <PhoneField id="ask-phone" value={phone} onChange={setPhone} />
+                </div>
+              )}
               {CLINICAL.includes(role) && (
                 <div>
                   <Label htmlFor="regno" hint={tr("(State medical / nursing council)")}>{tr("Registration number")}</Label>
@@ -620,6 +629,7 @@ function AuthInner() {
                   onClick={() => {
                     setErr(null);
                     if (name.trim().length < 2) return setErr(tr("Enter your full name"));
+                    if (askPhone && !/^\d{10}$/.test(phone)) return setErr(tr("Enter a valid 10-digit mobile number"));
                     if (CLINICAL.includes(role) && regNo.trim().length < 4) return setErr(tr("Registration number is required for clinical staff"));
                     nextStep();
                   }}

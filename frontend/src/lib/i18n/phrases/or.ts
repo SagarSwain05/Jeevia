@@ -1482,5 +1482,7 @@ const or: Record<string, string> = {
   "Bite, sting or poison": "କାମୁଡ଼ା, ଦଂଶନ ବା ବିଷ",
   "Feeling low, anxious or stressed": "ମନ ଦୁଃଖ, ଚିନ୍ତା ବା ଚାପ",
   "Recommended": "ସୁପାରିଶ କରାଯାଇଛି",
+  "Email verified. This email is new — please register.": "ଇମେଲ ଯାଞ୍ଚ ହେଲା। ଏହି ଇମେଲ ନୂଆ — ଦୟାକରି ପଞ୍ଜୀକରଣ କରନ୍ତୁ।",
+  "(saved on your record)": "(ଆପଣଙ୍କ ରେକର୍ଡରେ ସେଭ୍ ହେବ)",
 };
 export default or;

@@ -346,6 +346,18 @@ def test_email_codes_optional(client, monkeypatch):
     assert client.post(f"{API}/auth/otp/verify", json={"challenge_id": ch["challenge_id"], "code": "000000"}).status_code == 400
     v = client.post(f"{API}/auth/otp/verify", json={"challenge_id": ch["challenge_id"], "code": code}).json()
     assert v["status"] == "pin_required"
+    # sign IN with an email nobody has registered → new user; the web app then asks for the mobile number
+    sent.clear()
+    fresh = f"first.{uuid.uuid4().hex[:6]}@example.org"
+    ch = client.post(f"{API}/auth/otp/request", json={"email": fresh}).json()
+    code = re.search(r"\b(\d{6})\b", sent[0][1]["textContent"]).group(1)
+    v = client.post(f"{API}/auth/otp/verify", json={"challenge_id": ch["challenge_id"], "code": code}).json()
+    assert v["status"] == "new_user"
+    pat = {"registration_token": v["registration_token"], "name": "Email Patient", "role": "patient", "language": "hi", "accepted_terms": True}
+    r = client.post(f"{API}/auth/register", json={**pat, "phone": ""})
+    assert r.status_code == 422 and r.json()["detail"] == "Enter your 10-digit mobile number"
+    r = client.post(f"{API}/auth/register", json={**pat, "phone": "7" + str(uuid.uuid4().int)[:9]})
+    assert r.status_code == 200 and r.json()["user"]["email"] == fresh
     # an existing email cannot register again
     sent.clear()
     ch = client.post(f"{API}/auth/otp/request", json={"email": email, "purpose": "register"}).json()

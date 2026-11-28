@@ -1482,5 +1482,7 @@ const hi: Record<string, string> = {
   "Bite, sting or poison": "काटना, डंक या ज़हर",
   "Feeling low, anxious or stressed": "उदासी, घबराहट या तनाव",
   "Recommended": "सुझाया गया",
+  "Email verified. This email is new — please register.": "ईमेल सत्यापित हुई। यह ईमेल नई है — कृपया पंजीकरण करें।",
+  "(saved on your record)": "(आपके रिकॉर्ड में सहेजा जाएगा)",
 };
 export default hi;

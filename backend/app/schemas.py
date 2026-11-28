@@ -180,6 +180,15 @@ class RegisterIn(BaseModel):
     new_facility: NewFacility | None = None  # supervisor adds a missing public facility
     new_organisation: NewOrganisation | None = None  # employer registers their organisation and first workplace
 
+    @field_validator("phone", mode="before")
+    @classmethod
+    def _blank_phone(cls, v):
+        # An empty box means "not given": the API then answers "Enter your 10-digit mobile number".
+        if isinstance(v, str):
+            v = v.strip().replace(" ", "").removeprefix("+91")
+            return v or None
+        return v
+
 
 class PinStepIn(BaseModel):
     pin_token: str
