@@ -79,6 +79,8 @@ def latest(db: Session, e: Encounter) -> Summary | None:
 def status_of(e: Encounter, s: Summary | None) -> str:
     if s is None:
         return "pending"
+    if (s.model or "").startswith("template"):  # made by the old template writer: redo with the ontology
+        return "stale"
     return "ready" if s.source_version >= (e.source_version or 1) else "stale"
 
 

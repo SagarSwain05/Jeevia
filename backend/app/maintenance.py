@@ -69,18 +69,35 @@ def clear_test_data(db: Session, patients: tuple[str, ...] = TEST_PATIENTS, show
 
 
 def _showcase(db: Session) -> int:
-    """Two sample visits that show the whole flow: a critical cardiac case and a diabetic follow-up with history."""
-    from .seed import HISTORY, TODAY, sample_visit
+    """Two sample visits: a critical cardiac case (staff view) and the sample patient login's antenatal visit
+    (patient app: own visit, summary and reminder)."""
+    from .seed import TODAY, sample_visit
     from .services import now
 
     t = now()
-    sample_visit(db, {**HISTORY[0], "ago": timedelta(days=90)}, closed=True, ref="showcase_h", now=t)
     sample_visit(db, {**TODAY[0], "ago": timedelta(minutes=8), "scenarios": ["chest_pain"]}, ref="showcase_1", now=t)
-    sample_visit(db, {**TODAY[1], "ago": timedelta(minutes=38), "scenarios": ["diabetes"]}, ref="showcase_2", now=t)
+    sample_visit(db, {**TODAY[2], "ago": timedelta(minutes=30), "scenarios": ["pregnancy"]}, ref="showcase_2", now=t)
     return 2
 
 
-TASKS = (("2026-11-28-clear-test-data", clear_test_data),)
+def showcase_patient_app(db: Session) -> dict:
+    """The first showcase used Lakshmi Devi's visits; the sample patient login (Priya Sharma) needs her own."""
+    from .seed import TODAY, sample_visit
+    from .services import now
+
+    old = list(db.scalars(select(Encounter.id).where(Encounter.patient_id == "pat_002", Encounter.client_ref.like("showcase_%"))))
+    removed = remove_encounters(db, old)
+    made = 0
+    if db.get(Patient, "pat_003") and not db.scalar(select(Encounter.id).where(Encounter.patient_id == "pat_003", Encounter.client_ref.like("showcase_%")).limit(1)):
+        sample_visit(db, {**TODAY[2], "ago": timedelta(minutes=30), "scenarios": ["pregnancy"]}, ref="showcase_2", now=now())
+        made = 1
+    db.commit()
+    if removed or made:
+        audit.record(db, None, "UPDATE", "system", None, f"Showcase visits: {removed} replaced, {made} created for the sample patient login")
+    return {"removed": removed, "created": made}
+
+
+TASKS = (("2026-11-28-clear-test-data", clear_test_data), ("2026-11-29-showcase-patient-app", showcase_patient_app))
 
 
 def run_pending(session_factory) -> None:
