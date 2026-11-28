@@ -119,11 +119,34 @@ supervisor approves them (Admin → Staff → Requests to join), or at an organi
 
 ## Doctor-queue summaries
 
-`JEEVIA_SUMMARY_PROVIDER=template` (default) builds briefs on the server — free, nothing leaves it.
-`anthropic` sends de-identified records (no names or phone numbers) to Claude in batches of
-`JEEVIA_SUMMARY_BATCH_SIZE` (20) with `JEEVIA_ANTHROPIC_API_KEY` and `JEEVIA_SUMMARY_MODEL` (`claude-opus-5-5`). If a
-batch fails the template is used for it. Only switch to `anthropic` once patients' consent and your data-processing
-agreement cover sending health records to an AI provider.
+`JEEVIA_SUMMARY_PROVIDER=ontology` (default) builds briefs on the server from the clinical ontology
+(`app/clinical/ontology.yaml`) and lab reader (`app/clinical/labs.py`). It is free and nothing leaves the server.
+Optional AI providers are used only when they are chosen **and** a key is set. Both send de-identified records
+(no names, phone numbers or free text) in batches of `JEEVIA_SUMMARY_BATCH_SIZE` (20):
+- `gemini` uses `GEMINI_API_KEY` (or `GOOGLE_API_KEY` / `JEEVIA_GEMINI_API_KEY`) and `JEEVIA_GEMINI_MODEL`
+  (`gemini-2.5-flash`).
+- `anthropic` uses `JEEVIA_ANTHROPIC_API_KEY` and `JEEVIA_SUMMARY_MODEL` (`claude-opus-5-5`).
+
+If an AI batch fails, the ontology brief is used for it. Switch on an AI provider only once patients' consent and
+your data-processing agreement cover sending health records to an AI provider.
+
+**Reports.** PDF lab reports are read from their text layer when uploaded, using `pypdf`. Photos, and scanned PDFs
+with no text layer, are read on the doctor's or nurse's own device: the **Read report text** button on the case
+page runs Tesseract in the browser, loaded from jsDelivr on first use. Staff can also type the values. The person
+checks the text before saving it. The server then parses the values, adds them to the note with the file as their
+source, and redoes the brief.
+
+**Patient summary.** Every visit has a plain-language summary in en / hi / or. It appears on the kiosk after
+check-in, in the patient app, and on the case page, where staff can switch its language and print it. It never shows
+urgency.
+
+## One-time data tasks
+
+`app/maintenance.py` runs at start-up **only when `JEEVIA_ENV=production`**. Each task runs once; a marker row
+`maint:<task>` in `counters` records that it has run. The `2026-11-28-clear-test-data` task removes the
+release-check test patients listed in the file, together with their visits, files, referrals, summaries and
+assignments. It then replaces the sample patients' old visits with two showcase visits. The audit log is kept and
+records the removal.
 
 ## Sample data
 

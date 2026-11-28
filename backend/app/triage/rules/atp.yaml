@@ -57,16 +57,69 @@ rules:
         - vital_gte: { field: bp_systolic, value: 160 }
         - vital_gte: { field: bp_diastolic, value: 100 }
   - id: ATP-VITAL-03
-    description: Systolic below 90 mmHg
+    description: Systolic below 90 mmHg (age 10+)
     urgency: red
-    when: { vital_lt: { field: bp_systolic, value: 90 } }
-  - id: ATP-VITAL-04
-    description: Pulse above 130 or below 40 bpm
+    when:
+      all:
+        - age_gte: 10
+        - vital_lt: { field: bp_systolic, value: 90 }
+  - id: ATP-VITAL-03C
+    description: "Low systolic for age (under 1: < 70; 1–9 years: < 80 mmHg)"
     urgency: red
     when:
       any:
-        - vital_gte: { field: pulse, value: 130.01 }
-        - vital_lt: { field: pulse, value: 40 }
+        - all: [ { age_lt: 1 }, { vital_lt: { field: bp_systolic, value: 70 } } ]
+        - all: [ { age_gte: 1 }, { age_lt: 10 }, { vital_lt: { field: bp_systolic, value: 80 } } ]
+  - id: ATP-VITAL-04
+    description: Pulse above 130 or below 40 bpm (age 12+)
+    urgency: red
+    when:
+      all:
+        - age_gte: 12
+        - any:
+            - vital_gte: { field: pulse, value: 130.01 }
+            - vital_lt: { field: pulse, value: 40 }
+  - id: ATP-VITAL-04C
+    description: "Pulse outside the safe range for age (under 1: > 180 or < 80; 1–11 years: > 160 or < 60)"
+    urgency: red
+    when:
+      any:
+        - all: [ { age_lt: 1 }, { any: [ { vital_gte: { field: pulse, value: 180.01 } }, { vital_lt: { field: pulse, value: 80 } } ] } ]
+        - all: [ { age_gte: 1 }, { age_lt: 12 }, { any: [ { vital_gte: { field: pulse, value: 160.01 } }, { vital_lt: { field: pulse, value: 60 } } ] } ]
+  - id: ATP-VITAL-05
+    description: Pulse 111–130 bpm (age 12+)
+    urgency: yellow
+    when:
+      all:
+        - age_gte: 12
+        - vital_between: { field: pulse, min: 111, max: 130 }
+  - id: ATP-VITAL-06
+    description: Temperature below 95°F (hypothermia)
+    urgency: orange
+    when: { vital_lt: { field: temp_f, value: 95 } }
+  - id: ATP-RESP-05
+    description: Respiratory rate 25–29 or below 10 /min (age 12+)
+    urgency: orange
+    when:
+      all:
+        - age_gte: 12
+        - any:
+            - vital_between: { field: resp_rate, min: 25, max: 29.99 }
+            - vital_lt: { field: resp_rate, value: 10 }
+  - id: ATP-SEPSIS-01
+    description: Fever with a sepsis warning sign (systolic ≤ 100, breathing ≥ 22/min, pulse ≥ 120 or confusion)
+    urgency: orange
+    when:
+      all:
+        - age_gte: 12
+        - any:
+            - vital_gte: { field: temp_f, value: 100.4 }
+            - text_any: ["fever", "बुखार", "ज्वर", "bukhar", "ଜ୍ୱର", "ଜର"]
+        - any:
+            - vital_lt: { field: bp_systolic, value: 100.01 }
+            - vital_gte: { field: resp_rate, value: 22 }
+            - vital_gte: { field: pulse, value: 120 }
+            - text_any: ["confus", "drowsy", "भ्रम", "सुस्त", "ବିଭ୍ରାନ୍ତ", "ଝିମେଇ"]
   - id: ATP-NEURO-01
     description: Seizure, unconsciousness or one-sided weakness
     urgency: red
@@ -107,7 +160,8 @@ rules:
   - id: ATP-TRAUMA-01
     description: Injury, burn or fall
     urgency: yellow
-    when: { text_any: ["injury", "burn", "fall", "fracture", "cut ", "accident", "चोट", "जला", "गिर", "दुर्घटना", "chot", "ଆଘାତ", "ପୋଡ଼ି", "ଖସି", "ଦୁର୍ଘଟଣା"] }
+    # not "burn" alone — "burning urine" / "heartburn" are not injuries
+    when: { text_any: ["injury", "burnt", "burned", "burns", "burn injury", "scald", "fell ", "fall from", "fracture", "cut ", "accident", "चोट", "जला", "गिर", "दुर्घटना", "chot", "ଆଘାତ", "ପୋଡ଼ି", "ଖସି", "ଦୁର୍ଘଟଣା"] }
   - id: ATP-TRAUMA-02
     description: Head injury or fainting after an injury
     urgency: orange
@@ -123,3 +177,39 @@ rules:
     description: Self-reported pain score 8 or above
     urgency: yellow
     when: { severity_gte: 8 }
+  - id: ATP-TOX-01
+    description: Snake bite
+    urgency: red
+    when: { text_any: ["snake", "सांप", "साँप", "सर्प", "saanp", "sanp", "ସାପ"] }
+  - id: ATP-TOX-02
+    description: Poison, pesticide or overdose swallowed
+    urgency: red
+    when: { text_any: ["poison", "pesticide", "insecticide", "overdose", "too many tablets", "जहर", "ज़हर", "कीटनाशक", "zehar", "jahar", "ବିଷ", "କୀଟନାଶକ"] }
+  - id: ATP-TOX-03
+    description: Scorpion sting
+    urgency: orange
+    when: { text_any: ["scorpion", "बिच्छू", "bichhu", "bichu", "ବିଛା"] }
+  - id: ATP-TOX-04
+    description: Dog or animal bite (rabies vaccine needed the same day)
+    urgency: yellow
+    when: { text_any: ["dog bite", "animal bite", "monkey bite", "bitten", "कुत्ते ने काट", "कुत्ता काट", "बंदर ने काट", "kutte ne kaat", "kutta kaat", "କୁକୁର କାମୁଡ଼", "ମାଙ୍କଡ଼ କାମୁଡ଼"] }
+  - id: ATP-ALLERGY-01
+    description: Swelling of face, lips or throat (possible anaphylaxis)
+    urgency: red
+    when: { text_any: ["lips swelling", "swollen lips", "throat swelling", "tongue swelling", "face swelling", "होंठ सूज", "गला सूज", "जीभ सूज", "ଓଠ ଫୁଲି", "ଗଳା ଫୁଲି"] }
+  - id: ATP-PSY-01
+    description: Thoughts of suicide or self-harm
+    urgency: orange
+    when: { text_any: ["suicid", "kill myself", "self harm", "self-harm", "end my life", "आत्महत्या", "मरना चाहत", "जान दे", "khudkushi", "atmahatya", "ଆତ୍ମହତ୍ୟା", "ମରିବାକୁ ଚାହେଁ"] }
+  - id: ATP-NEURO-02
+    description: Sudden severe headache ("worst ever")
+    urgency: orange
+    when: { text_any: ["worst headache", "sudden severe headache", "thunderclap", "अचानक तेज सिरदर्द", "अचानक तेज़ सिरदर्द", "ହଠାତ୍ ଭୀଷଣ ମୁଣ୍ଡବିନ୍ଧା"] }
+  - id: ATP-GI-01
+    description: Black or bloody stool
+    urgency: orange
+    when: { text_any: ["black stool", "blood in stool", "bloody stool", "मल में खून", "काला मल", "काली टट्टी", "ଝାଡ଼ାରେ ରକ୍ତ", "କଳା ଝାଡ଼ା"] }
+  - id: ATP-TRAUMA-03
+    description: Electric shock
+    urgency: orange
+    when: { text_any: ["electric shock", "electrocut", "करंट", "bijli ka jhatka", "current laga", "କରେଣ୍ଟ"] }

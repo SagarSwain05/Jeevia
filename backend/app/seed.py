@@ -115,36 +115,7 @@ def seed(db) -> None:
     db.flush()
 
     for i, s in enumerate(HISTORY + TODAY):
-        p = db.get(Patient, s["patient"])
-        created = NOW - s["ago"]
-        file_ids = []
-        for key in s.get("reports", []):
-            svg, boxes = render(key, p.name)
-            f = FileObject(filename=f"{key}_report_{p.code}.svg", content_type="image/svg+xml", size=len(svg), kind="report", uploaded_at=created, expires_at=storage.expiry_for("report", NOW), sample_key=key, boxes=boxes)
-            db.add(f)
-            db.flush()
-            f.storage_key = storage.put(f.id, svg.encode(), "image/svg+xml", storage.folder_for("fac_phc_manikpur", "report"))
-            file_ids.append(f.id)
-        proxy = s.get("proxy")
-        con = Consent(patient_id=p.id, mode="proxy" if proxy else "self", proxy_name=proxy[0] if proxy else None, proxy_relation=proxy[1] if proxy else None,
-                      privacy_context="private", language=s["language"], scopes=["triage", "share_with_treating_team"], captured_by="Sunita Yadav (ANM)", captured_at=created)
-        db.add(con)
-        db.flush()
-        intake = {
-            "patient_id": p.id, "facility_id": s.get("facility", "fac_phc_manikpur"), "category": s["category"], "language": s["language"],
-            "chief_complaint": s["chief"], "symptoms": s["symptoms"], "selected_symptoms": s.get("selected", []), "duration": s.get("duration"),
-            "severity": s.get("severity"), "answers": s.get("answers", []), "file_ids": file_ids, "vitals": s.get("vitals"),
-            "maternal": s.get("maternal"), "chronic": s.get("chronic"), "consent_id": con.id, "client_ref": f"seed_{i}_{uuid.uuid4().hex[:6]}",
-            "captured_offline": False, "captured_at": None,
-        }
-        enc = create_encounter(db, intake, p, created)
-        if s in HISTORY:
-            enc.status, enc.reviewed_by, enc.reviewed_at = "closed", "Dr. Deepa Sharma", created
-            enc.token, enc.token_date = None, local_day(created)
-        audit.record(db, None, "CREATE", "encounter", enc.id, f"Intake captured ({s['category']}); rules engine: {enc.urgency}", p.code, enc.facility_id, ts=created)
-        if enc.note and enc.note["disagreements"]:
-            detail = "; ".join(f"{d['field']}: " + " vs ".join(v["value"] for v in d["values"]) for d in enc.note["disagreements"])
-            audit.record(db, None, "DISAGREEMENT", "encounter", enc.id, detail, p.code, enc.facility_id, ts=created)
+        sample_visit(db, s, closed=s in HISTORY, ref=f"seed_{i}")
 
     db.add(Reminder(patient_id="pat_003", kind="anc_checkup", due_at=NOW + 14 * DAY, channel="sms", status="scheduled", message="ANC check-up at PHC Manikpur (30 weeks). Bring your MCP card."))
 
@@ -152,6 +123,42 @@ def seed(db) -> None:
 
     create_link(db, "fac_phc_manikpur", "OPD waiting area", None, code="MANIKPUR")
     db.commit()
+
+
+def sample_visit(db, s: dict, *, closed: bool = False, ref: str = "seed", now: datetime | None = None):
+    """One sample visit (with its consent, synthetic report files and audit entries), routed like a real one."""
+    t0 = now or NOW
+    p = db.get(Patient, s["patient"])
+    created = t0 - s["ago"]
+    file_ids = []
+    for key in s.get("reports", []):
+        svg, boxes = render(key, p.name)
+        f = FileObject(filename=f"{key}_report_{p.code}.svg", content_type="image/svg+xml", size=len(svg), kind="report", uploaded_at=created, expires_at=storage.expiry_for("report", t0), sample_key=key, boxes=boxes, facility_id="fac_phc_manikpur")
+        db.add(f)
+        db.flush()
+        f.storage_key = storage.put(f.id, svg.encode(), "image/svg+xml", storage.folder_for("fac_phc_manikpur", "report"))
+        file_ids.append(f.id)
+    proxy = s.get("proxy")
+    con = Consent(patient_id=p.id, mode="proxy" if proxy else "self", proxy_name=proxy[0] if proxy else None, proxy_relation=proxy[1] if proxy else None,
+                  privacy_context="private", language=s["language"], scopes=["triage", "share_with_treating_team"], captured_by="Sunita Yadav (ANM)", captured_at=created)
+    db.add(con)
+    db.flush()
+    intake = {
+        "patient_id": p.id, "facility_id": s.get("facility", "fac_phc_manikpur"), "category": s["category"], "language": s["language"],
+        "chief_complaint": s["chief"], "symptoms": s["symptoms"], "selected_symptoms": s.get("selected", []), "duration": s.get("duration"),
+        "severity": s.get("severity"), "answers": s.get("answers", []), "scenarios": s.get("scenarios", []), "file_ids": file_ids, "vitals": s.get("vitals"),
+        "maternal": s.get("maternal"), "chronic": s.get("chronic"), "consent_id": con.id, "client_ref": f"{ref}_{uuid.uuid4().hex[:6]}",
+        "captured_offline": False, "captured_at": None,
+    }
+    enc = create_encounter(db, intake, p, created)
+    if closed:
+        enc.status, enc.reviewed_by, enc.reviewed_at = "closed", "Dr. Deepa Sharma", created
+        enc.token, enc.token_date = None, local_day(created)
+    audit.record(db, None, "CREATE", "encounter", enc.id, f"Intake captured ({s['category']}); rules engine: {enc.urgency}", p.code, enc.facility_id, ts=created)
+    if enc.note and enc.note["disagreements"]:
+        detail = "; ".join(f"{d['field']}: " + " vs ".join(v["value"] for v in d["values"]) for d in enc.note["disagreements"])
+        audit.record(db, None, "DISAGREEMENT", "encounter", enc.id, detail, p.code, enc.facility_id, ts=created)
+    return enc
 
 
 def main() -> None:

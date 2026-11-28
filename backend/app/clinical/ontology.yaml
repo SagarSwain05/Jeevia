@@ -1,0 +1,131 @@
+# Jeevia clinical ontology — the controlled vocabulary behind doctor briefs and patient summaries.
+#
+# Each concept: id, label (en/hi/or), system (body system), dept (routing hint, app/departments.py),
+# icd10 (WHO ICD-10 symptom / external-cause code, for reference — verify before using for billing or reporting),
+# terms (words patients actually type or say: English, Hindi in Devanagari + romanised, Odia).
+# Matching is lower-case substring; longer terms win. Concepts never set urgency — app/triage/rules does.
+systems:
+  general: { en: General, hi: सामान्य, or: ସାଧାରଣ }
+  respiratory: { en: Breathing & lungs, hi: सांस व फेफड़े, or: ଶ୍ୱାସ ଓ ଫୁସଫୁସ }
+  cardiovascular: { en: Heart & circulation, hi: दिल व रक्त संचार, or: ହୃଦୟ ଓ ରକ୍ତ ସଞ୍ଚାଳନ }
+  gastrointestinal: { en: Stomach & digestion, hi: पेट व पाचन, or: ପେଟ ଓ ହଜମ }
+  neurological: { en: Brain & nerves, hi: दिमाग व नसें, or: ମସ୍ତିଷ୍କ ଓ ସ୍ନାୟୁ }
+  skin: { en: Skin, hi: त्वचा, or: ଚର୍ମ }
+  musculoskeletal: { en: Bones, joints & muscles, hi: हड्डी, जोड़ व मांसपेशी, or: ହାଡ଼, ଗଣ୍ଠି ଓ ମାଂସପେଶୀ }
+  genitourinary: { en: Urine & kidneys, hi: पेशाब व गुर्दे, or: ପରିସ୍ରା ଓ କିଡ୍ନି }
+  ent_eye: { en: Ear, nose, throat & eyes, hi: कान, नाक, गला व आँख, or: କାନ, ନାକ, ଗଳା ଓ ଆଖି }
+  endocrine: { en: Sugar & hormones, hi: शुगर व हार्मोन, or: ଶର୍କରା ଓ ହରମୋନ }
+  obstetric: { en: Pregnancy, hi: गर्भावस्था, or: ଗର୍ଭାବସ୍ଥା }
+  mental: { en: Mind & mood, hi: मन व मनोदशा, or: ମନ ଓ ମନୋଭାବ }
+  injury: { en: Injury, bite & poison, hi: चोट, काटना व ज़हर, or: ଆଘାତ, କାମୁଡ଼ା ଓ ବିଷ }
+
+concepts:
+  # general
+  - { id: fever, system: general, dept: GEN, icd10: R50.9, label: { en: Fever, hi: बुखार, or: ଜ୍ୱର }, terms: [fever, feverish, temperature, बुखार, ज्वर, bukhar, bukhaar, ଜ୍ୱର, ଜର] }
+  - { id: chills, system: general, dept: GEN, icd10: R68.8, label: { en: Chills / shivering, hi: ठंड लगकर कंपकंपी, or: ଥରିବା }, terms: [chills, shivering, rigor, कंपकंपी, कपकपी, thand lag, ଥରିବା, ଥରୁଛି] }
+  - { id: fatigue, system: general, dept: GEN, icd10: R53, label: { en: Weakness / tiredness, hi: कमज़ोरी / थकान, or: ଦୁର୍ବଳତା / କ୍ଲାନ୍ତି }, terms: [weakness, tired, fatigue, exhausted, कमजोरी, कमज़ोरी, थकान, kamzori, thakan, ଦୁର୍ବଳ, କ୍ଲାନ୍ତ] }
+  - { id: weight_loss, system: general, dept: MED, icd10: R63.4, label: { en: Weight loss, hi: वज़न कम होना, or: ଓଜନ କମିବା }, terms: [weight loss, losing weight, वजन कम, वज़न कम, wajan kam, ଓଜନ କମ] }
+  - { id: body_ache, system: general, dept: GEN, icd10: M79.1, label: { en: Body ache, hi: बदन दर्द, or: ଦେହ ବିନ୍ଧା }, terms: [body ache, body pain, बदन दर्द, शरीर में दर्द, badan dard, ଦେହ ବିନ୍ଧା, ଦେହ ଯନ୍ତ୍ରଣା] }
+  - { id: swelling, system: general, dept: MED, icd10: R60.9, label: { en: Swelling, hi: सूजन, or: ଫୁଲା }, terms: [swelling, swollen, सूजन, sujan, soojan, ଫୁଲା, ଫୁଲିଛି] }
+  - { id: jaundice, system: gastrointestinal, dept: MED, icd10: R17, label: { en: Yellow eyes / jaundice, hi: पीलिया, or: କାମଳ }, terms: [jaundice, yellow eyes, पीलिया, peeliya, piliya, କାମଳ] }
+  - { id: dehydration, system: general, dept: GEN, icd10: E86, label: { en: Signs of dehydration, hi: पानी की कमी, or: ଶରୀରରେ ପାଣି ଅଭାବ }, terms: [dehydrat, sunken eyes, dry mouth, पानी की कमी, धंसी, सूखा मुंह, सूखा मुँह, ଆଖି ପଶି, ପାଟି ଶୁଖି] }
+  # respiratory
+  - { id: cough, system: respiratory, dept: GEN, icd10: R05, label: { en: Cough, hi: खांसी, or: କାଶ }, terms: [cough, खांसी, खाँसी, khansi, khaansi, କାଶ] }
+  - { id: breathlessness, system: respiratory, dept: PULM, icd10: R06.0, label: { en: Breathlessness, hi: सांस फूलना, or: ନିଶ୍ୱାସ କଷ୍ଟ }, terms: [breathless, short of breath, difficulty breathing, breathing difficulty, सांस, साँस, दम फूल, saans, sans phool, dam phool, ଶ୍ୱାସ, ନିଶ୍ୱାସ] }
+  - { id: haemoptysis, system: respiratory, dept: PULM, icd10: R04.2, label: { en: Blood in sputum, hi: बलगम में खून, or: କଫରେ ରକ୍ତ }, terms: [blood in sputum, coughing blood, खून की खांसी, बलगम में खून, କଫରେ ରକ୍ତ] }
+  - { id: wheeze, system: respiratory, dept: PULM, icd10: R06.2, label: { en: Wheeze, hi: सीटी जैसी सांस, or: ସିଟି ପରି ଶ୍ୱାସ }, terms: [wheez, asthma, दमा, ଆଜମା] }
+  # cardiovascular
+  - { id: chest_pain, system: cardiovascular, dept: CARD, icd10: R07.4, label: { en: Chest pain, hi: सीने में दर्द, or: ଛାତି ଯନ୍ତ୍ରଣା }, terms: [chest pain, chest heaviness, सीने, छाती, seene, chhati, chati, ଛାତି] }
+  - { id: palpitations, system: cardiovascular, dept: CARD, icd10: R00.2, label: { en: Palpitations, hi: धड़कन तेज़, or: ହୃଦସ୍ପନ୍ଦନ ଦ୍ରୁତ }, terms: [palpitation, heart racing, धड़कन, dhadkan, ଧଡ଼କନ, ହୃଦସ୍ପନ୍ଦନ] }
+  - { id: sweating, system: cardiovascular, dept: CARD, icd10: R61, label: { en: Sweating, hi: पसीना, or: ଝାଳ }, terms: [sweat, पसीन, pasina, paseena, ଝାଳ] }
+  - { id: syncope, system: cardiovascular, dept: MED, icd10: R55, label: { en: Fainting, hi: बेहोशी / चक्कर खाकर गिरना, or: ଅଜ୍ଞାନ ହେବା }, terms: [faint, passed out, बेहोश, behosh, ଅଜ୍ଞାନ, ମୂର୍ଚ୍ଛା] }
+  - { id: high_bp, system: cardiovascular, dept: MED, icd10: I10, label: { en: High blood pressure (known), hi: हाई बीपी, or: ଉଚ୍ଚ ରକ୍ତଚାପ }, terms: [high bp, blood pressure, hypertension, बीपी, ब्लड प्रेशर, रक्तचाप, ରକ୍ତଚାପ] }
+  # gastrointestinal
+  - { id: abdominal_pain, system: gastrointestinal, dept: GEN, icd10: R10.4, label: { en: Abdominal pain, hi: पेट दर्द, or: ପେଟ ଯନ୍ତ୍ରଣା }, terms: [abdominal pain, stomach pain, stomach ache, pain in abdomen, पेट दर्द, पेट में दर्द, pet dard, ପେଟ ଯନ୍ତ୍ରଣା, ପେଟ ବିନ୍ଧା] }
+  - { id: vomiting, system: gastrointestinal, dept: GEN, icd10: R11, label: { en: Vomiting / nausea, hi: उल्टी / जी मिचलाना, or: ବାନ୍ତି }, terms: [vomit, nausea, उल्टी, उलटी, मिचला, ulti, ବାନ୍ତି] }
+  - { id: diarrhoea, system: gastrointestinal, dept: GEN, icd10: R19.7, label: { en: Loose motions, hi: दस्त, or: ପତଳା ଝାଡ଼ା }, terms: [diarrhoea, diarrhea, loose motion, दस्त, dast, ପତଳା ଝାଡ଼ା, ଝାଡ଼ା] }
+  - { id: gi_bleed, system: gastrointestinal, dept: MED, icd10: K92.2, label: { en: Blood in vomit or stool, hi: उल्टी या मल में खून, or: ବାନ୍ତି ବା ଝାଡ଼ାରେ ରକ୍ତ }, terms: [vomiting blood, blood in vomit, black stool, blood in stool, खून की उल्टी, मल में खून, काला मल, ରକ୍ତ ବାନ୍ତି, ଝାଡ଼ାରେ ରକ୍ତ, କଳା ଝାଡ଼ା] }
+  - { id: acidity, system: gastrointestinal, dept: GEN, icd10: R12, label: { en: Acidity / heartburn, hi: एसिडिटी / गैस, or: ଅମ୍ଳତା / ଗ୍ୟାସ }, terms: [acidity, heartburn, gas, एसिडिटी, गैस, जलन छाती, ଗ୍ୟାସ, ଅମ୍ଳ] }
+  - { id: constipation, system: gastrointestinal, dept: GEN, icd10: K59.0, label: { en: Constipation, hi: कब्ज़, or: କୋଷ୍ଠକାଠିନ୍ୟ }, terms: [constipat, कब्ज, कब्ज़, kabz, କୋଷ୍ଠକାଠିନ୍ୟ] }
+  # neurological
+  - { id: headache, system: neurological, dept: GEN, icd10: R51, label: { en: Headache, hi: सिरदर्द, or: ମୁଣ୍ଡବିନ୍ଧା }, terms: [headache, सिरदर्द, सिर दर्द, sir dard, sirdard, ମୁଣ୍ଡ ବିନ୍ଧା, ମୁଣ୍ଡବିନ୍ଧା] }
+  - { id: dizziness, system: neurological, dept: GEN, icd10: R42, label: { en: Dizziness, hi: चक्कर, or: ମୁଣ୍ଡ ବୁଲାଇବା }, terms: [dizz, giddi, vertigo, चक्कर, chakkar, ମୁଣ୍ଡ ବୁଲା] }
+  - { id: seizure, system: neurological, dept: NEUR, icd10: R56.8, label: { en: Fits / seizure, hi: दौरा / मिर्गी, or: ଝଟକା }, terms: [seizure, fits, convulsion, दौरा, मिर्गी, mirgi, ଝଟକା] }
+  - { id: confusion, system: neurological, dept: NEUR, icd10: R41.0, label: { en: Confusion / drowsiness, hi: भ्रम / सुस्ती, or: ବିଭ୍ରାନ୍ତି / ଝିମେଇବା }, terms: [confus, drowsy, lethargic, भ्रम, सुस्त, ବିଭ୍ରାନ୍ତ, ଝିମେଇ] }
+  - { id: stroke_signs, system: neurological, dept: NEUR, icd10: R29.8, label: { en: One-sided weakness / slurred speech, hi: एक तरफ़ कमज़ोरी / लड़खड़ाती बोली, or: ଗୋଟିଏ ପାର୍ଶ୍ୱ ଦୁର୍ବଳ }, terms: [one side, one-sided, slurred, stroke, paralys, लकवा, lakwa, एक तरफ, ପକ୍ଷାଘାତ] }
+  - { id: numbness, system: neurological, dept: NEUR, icd10: R20.0, label: { en: Numbness / tingling, hi: सुन्नपन / झुनझुनी, or: ଅବଶ / ଝିମଝିମ }, terms: [numb, tingling, सुन्न, झुनझुनी, ଅବଶ, ଝିମଝିମ] }
+  # skin
+  - { id: rash, system: skin, dept: DERM, icd10: R21, label: { en: Rash, hi: दाने / चकत्ते, or: ଦାଗ / ଫୋଟକା }, terms: [rash, spots, दाने, चकत्ते, daane, ଦାଗ, ଫୋଟକା] }
+  - { id: itching, system: skin, dept: DERM, icd10: L29.9, label: { en: Itching, hi: खुजली, or: କୁଣ୍ଡେଇ }, terms: [itch, खुजली, khujli, କୁଣ୍ଡେଇ] }
+  - { id: wound, system: skin, dept: SURG, icd10: T14.1, label: { en: Wound / ulcer, hi: घाव, or: ଘା }, terms: [wound, ulcer, घाव, ghaav, ghav, ଘା] }
+  # musculoskeletal
+  - { id: joint_pain, system: musculoskeletal, dept: ORTH, icd10: M25.5, label: { en: Joint pain, hi: जोड़ों में दर्द, or: ଗଣ୍ଠି ଯନ୍ତ୍ରଣା }, terms: [joint pain, knee pain, जोड़ों में दर्द, जोड़ दर्द, घुटने, ghutna, ଗଣ୍ଠି, ଆଣ୍ଠୁ] }
+  - { id: back_pain, system: musculoskeletal, dept: ORTH, icd10: M54.9, label: { en: Back pain, hi: कमर दर्द, or: ପିଠି ଯନ୍ତ୍ରଣା }, terms: [back pain, कमर दर्द, पीठ दर्द, kamar dard, ପିଠି ଯନ୍ତ୍ରଣା, ଅଣ୍ଟା ବିନ୍ଧା] }
+  # genitourinary
+  - { id: dysuria, system: genitourinary, dept: GEN, icd10: R30.0, label: { en: Burning urine, hi: पेशाब में जलन, or: ପରିସ୍ରାରେ ଜଳନ }, terms: [burning urin, burning while urinating, painful urination, पेशाब में जलन, ପରିସ୍ରାରେ ଜଳ] }
+  - { id: haematuria, system: genitourinary, dept: GEN, icd10: R31, label: { en: Blood in urine, hi: पेशाब में खून, or: ପରିସ୍ରାରେ ରକ୍ତ }, terms: [blood in urine, पेशाब में खून, ପରିସ୍ରାରେ ରକ୍ତ] }
+  - { id: retention, system: genitourinary, dept: SURG, icd10: R33, label: { en: Cannot pass urine, hi: पेशाब नहीं हो रहा, or: ପରିସ୍ରା ହେଉନି }, terms: [cannot pass urine, no urine, पेशाब नहीं, ପରିସ୍ରା ହେଉନି] }
+  - { id: polyuria, system: endocrine, dept: ENDO, icd10: R35, label: { en: Frequent urination, hi: बार-बार पेशाब, or: ବାରମ୍ବାର ପରିସ୍ରା }, terms: [frequent urination, passing urine very often, बार-बार पेशाब, बार बार पेशाब, ବାରମ୍ବାର ପରିସ୍ରା] }
+  # ENT / eye
+  - { id: sore_throat, system: ent_eye, dept: ENT, icd10: R07.0, label: { en: Sore throat, hi: गले में खराश, or: ଗଳା ଦରଜ }, terms: [sore throat, throat pain, गले में खराश, गला दर्द, गले में दर्द, gala dard, ଗଳା ଦରଜ, ଗଳା ବିନ୍ଧା] }
+  - { id: cold, system: ent_eye, dept: ENT, icd10: J00, label: { en: Cold / runny nose, hi: जुकाम / नाक बहना, or: ଥଣ୍ଡା / ନାକ ବୋହିବା }, terms: [cold, runny nose, sneez, जुकाम, सर्दी, नाक बह, zukam, jukam, ଥଣ୍ଡା, ସର୍ଦ୍ଦି] }
+  - { id: ear_pain, system: ent_eye, dept: ENT, icd10: H92.0, label: { en: Ear pain / discharge, hi: कान दर्द / कान बहना, or: କାନ ବିନ୍ଧା }, terms: [ear pain, ear discharge, कान दर्द, कान बह, kaan dard, କାନ ବିନ୍ଧା] }
+  - { id: eye_problem, system: ent_eye, dept: OPHT, icd10: H57.1, label: { en: Eye pain / redness, hi: आँख दर्द / लाली, or: ଆଖି ବିନ୍ଧା / ଲାଲ }, terms: [eye pain, red eye, eye redness, आँख, आंख, aankh, ଆଖି] }
+  - { id: blurred_vision, system: ent_eye, dept: OPHT, icd10: H53.8, label: { en: Blurred vision, hi: धुंधला दिखना, or: ଝାପସା ଦେଖାଯିବା }, terms: [blurred, blurry, vision, धुंधला, dhundla, ଝାପସା] }
+  # endocrine
+  - { id: thirst, system: endocrine, dept: ENDO, icd10: R63.1, label: { en: Excess thirst, hi: ज़्यादा प्यास, or: ଅଧିକ ଶୋଷ }, terms: [thirst, प्यास, pyaas, ଶୋଷ] }
+  - { id: diabetes, system: endocrine, dept: ENDO, icd10: E11, label: { en: Diabetes (known), hi: मधुमेह / शुगर, or: ମଧୁମେହ }, terms: [diabet, sugar, मधुमेह, शुगर, ମଧୁମେହ, ସୁଗାର] }
+  # obstetric
+  - { id: pregnancy, system: obstetric, dept: OBGY, icd10: Z34.9, label: { en: Pregnancy check-up, hi: गर्भावस्था जाँच, or: ଗର୍ଭାବସ୍ଥା ଯାଞ୍ଚ }, terms: [pregnan, antenatal, anc visit, गर्भ, garbh, ଗର୍ଭ] }
+  - { id: vaginal_bleeding, system: obstetric, dept: OBGY, icd10: O20.9, label: { en: Bleeding in pregnancy, hi: गर्भावस्था में खून आना, or: ଗର୍ଭାବସ୍ଥାରେ ରକ୍ତସ୍ରାବ }, terms: [spotting, vaginal bleeding, रक्तस्राव, ରକ୍ତସ୍ରାବ] }
+  - { id: reduced_fetal_movement, system: obstetric, dept: OBGY, icd10: O36.8, label: { en: Baby moving less, hi: बच्चे की हलचल कम, or: ଶିଶୁର ହଲଚଲ କମ୍ }, terms: [reduced movement, baby not moving, less movement, हलचल कम, हिलना कम, ହଲଚଲ କମ୍, ଶିଶୁ ହଲୁନି] }
+  - { id: fluid_leak, system: obstetric, dept: OBGY, icd10: O42.9, label: { en: Fluid leaking, hi: पानी आना, or: ପାଣି ବାହାରିବା }, terms: [fluid leaking, water broke, पानी आ, ପାଣି ବାହାରୁ] }
+  # mental
+  - { id: low_mood, system: mental, dept: GEN, icd10: R45.8, label: { en: Low mood / stress, hi: उदासी / तनाव, or: ମନ ଦୁଃଖ / ଚାପ }, terms: [feeling low, sad, stress, anxious, anxiety, depress, उदास, तनाव, घबराहट, ଦୁଃଖ, ଚାପ, ଚିନ୍ତା] }
+  - { id: self_harm, system: mental, dept: GEN, icd10: R45.8, label: { en: Thoughts of self-harm, hi: खुद को नुकसान के विचार, or: ନିଜକୁ କ୍ଷତି କରିବା ଚିନ୍ତା }, terms: [suicid, self-harm, self harm, kill myself, आत्महत्या, जान दे, ଆତ୍ମହତ୍ୟା] }
+  - { id: insomnia, system: mental, dept: GEN, icd10: G47.0, label: { en: Poor sleep, hi: नींद न आना, or: ନିଦ ନ ହେବା }, terms: [can't sleep, cannot sleep, insomnia, नींद नहीं, नींद न, ନିଦ ହେଉନି] }
+  # injury, bites, poison
+  - { id: injury, system: injury, dept: ORTH, icd10: T14.9, label: { en: Injury / fall, hi: चोट / गिरना, or: ଆଘାତ / ଖସିବା }, terms: [injury, injured, fell , fall from, accident, fracture, चोट, गिर, दुर्घटना, chot, ଆଘାତ, ଖସି, ଦୁର୍ଘଟଣା] }
+  - { id: head_injury, system: injury, dept: NEUR, icd10: S09.9, label: { en: Head injury, hi: सिर में चोट, or: ମୁଣ୍ଡରେ ଆଘାତ }, terms: [head injury, hit their head, सिर में चोट, ମୁଣ୍ଡରେ ଆଘାତ] }
+  - { id: burn, system: injury, dept: BURN, icd10: T30.0, label: { en: Burn, hi: जलना, or: ପୋଡ଼ି ଯିବା }, terms: [burnt, burned, burns, burn injury, scald, जला, ପୋଡ଼ି] }
+  - { id: bleeding, system: injury, dept: SURG, icd10: R58, label: { en: Bleeding, hi: खून बहना, or: ରକ୍ତସ୍ରାବ }, terms: [bleeding, खून बह, खून निकल, khoon beh, khoon nikal, ରକ୍ତ ବାହାରୁ, ରକ୍ତ ଝରୁ] }
+  - { id: snake_bite, system: injury, dept: EMER, icd10: T63.0, label: { en: Snake bite, hi: सांप का काटना, or: ସାପ କାମୁଡ଼ା }, terms: [snake, सांप, साँप, सर्प, saanp, sanp, ସାପ] }
+  - { id: animal_bite, system: injury, dept: GEN, icd10: W54, label: { en: Dog / animal bite, hi: कुत्ते / जानवर का काटना, or: କୁକୁର / ପଶୁ କାମୁଡ଼ା }, terms: [dog bite, animal bite, monkey bite, कुत्ते ने काट, कुत्ता काट, बंदर ने काट, kutte ne kaat, କୁକୁର କାମୁଡ଼, ମାଙ୍କଡ଼ କାମୁଡ଼] }
+  - { id: scorpion, system: injury, dept: EMER, icd10: T63.2, label: { en: Scorpion sting, hi: बिच्छू का डंक, or: ବିଛା ଦଂଶନ }, terms: [scorpion, बिच्छू, bichhu, ବିଛା] }
+  - { id: poisoning, system: injury, dept: EMER, icd10: T65.9, label: { en: Poison / overdose swallowed, hi: ज़हर / ज़्यादा दवा खा ली, or: ବିଷ / ଅଧିକ ଔଷଧ ଖାଇବା }, terms: [poison, pesticide, insecticide, overdose, too many tablets, जहर, ज़हर, कीटनाशक, zehar, ବିଷ, କୀଟନାଶକ] }
+  - { id: electric_shock, system: injury, dept: EMER, icd10: T75.4, label: { en: Electric shock, hi: करंट लगना, or: କରେଣ୍ଟ ମାରିବା }, terms: [electric shock, electrocut, करंट, current laga, କରେଣ୍ଟ] }
+
+# What to tell the patient to watch for (patient summary). Keyed by body system; "general" is always shown.
+safety_net:
+  general:
+    en: "Tell the staff at once if you feel worse, faint, find it hard to breathe, get chest pain or start bleeding."
+    hi: "अगर तबीयत ज़्यादा बिगड़े, बेहोशी लगे, सांस लेने में तकलीफ़ हो, सीने में दर्द हो या खून बहने लगे, तो तुरंत स्टाफ़ को बताएँ।"
+    or: "ଯଦି ଅଧିକ ଖରାପ ଲାଗେ, ଅଜ୍ଞାନ ଲାଗେ, ନିଶ୍ୱାସ କଷ୍ଟ ହୁଏ, ଛାତି ଯନ୍ତ୍ରଣା ହୁଏ ବା ରକ୍ତ ବାହାରେ, ତୁରନ୍ତ କର୍ମଚାରୀଙ୍କୁ କୁହନ୍ତୁ।"
+  respiratory:
+    en: "If your lips turn bluish or you cannot speak a full sentence, tell the staff immediately."
+    hi: "अगर होंठ नीले पड़ें या पूरा वाक्य न बोल पाएँ, तो तुरंत स्टाफ़ को बताएँ।"
+    or: "ଯଦି ଓଠ ନୀଳ ପଡ଼େ ବା ପୂରା ବାକ୍ୟ କହିପାରୁନାହାନ୍ତି, ତୁରନ୍ତ କର୍ମଚାରୀଙ୍କୁ କୁହନ୍ତୁ।"
+  gastrointestinal:
+    en: "Keep sipping water or ORS. Tell the staff if you see blood in vomit or stool, or stop passing urine."
+    hi: "पानी या ओआरएस घूँट-घूँट पीते रहें। उल्टी या मल में खून दिखे या पेशाब बंद हो जाए तो स्टाफ़ को बताएँ।"
+    or: "ପାଣି ବା ORS ଅଳ୍ପ ଅଳ୍ପ ପିଉଥାନ୍ତୁ। ବାନ୍ତି ବା ଝାଡ଼ାରେ ରକ୍ତ ଦେଖିଲେ ବା ପରିସ୍ରା ବନ୍ଦ ହେଲେ କର୍ମଚାରୀଙ୍କୁ କୁହନ୍ତୁ।"
+  neurological:
+    en: "If you get a sudden severe headache, weakness on one side, fits or confusion, tell the staff immediately."
+    hi: "अचानक तेज़ सिरदर्द, एक तरफ़ कमज़ोरी, दौरा या भ्रम हो तो तुरंत स्टाफ़ को बताएँ।"
+    or: "ହଠାତ୍ ଭୀଷଣ ମୁଣ୍ଡବିନ୍ଧା, ଗୋଟିଏ ପାର୍ଶ୍ୱ ଦୁର୍ବଳ, ଝଟକା ବା ବିଭ୍ରାନ୍ତି ହେଲେ ତୁରନ୍ତ କର୍ମଚାରୀଙ୍କୁ କୁହନ୍ତୁ।"
+  obstetric:
+    en: "If you have bleeding, leaking fluid, severe headache, blurred vision or the baby moves less, tell the staff immediately."
+    hi: "खून आए, पानी आए, तेज़ सिरदर्द हो, धुंधला दिखे या बच्चे की हलचल कम हो तो तुरंत स्टाफ़ को बताएँ।"
+    or: "ରକ୍ତ ବା ପାଣି ବାହାରିଲେ, ଭୀଷଣ ମୁଣ୍ଡବିନ୍ଧା, ଝାପସା ଦେଖାଗଲେ ବା ଶିଶୁ କମ୍ ହଲିଲେ ତୁରନ୍ତ କର୍ମଚାରୀଙ୍କୁ କୁହନ୍ତୁ।"
+  injury:
+    en: "Keep the injured part still. Do not cut or suck a bite wound. Tell the staff at once if swelling spreads, you feel drowsy or find it hard to breathe."
+    hi: "चोट वाले हिस्से को हिलाएँ नहीं। काटे हुए घाव को न काटें, न चूसें। सूजन फैले, नींद आए या सांस में तकलीफ़ हो तो तुरंत स्टाफ़ को बताएँ।"
+    or: "ଆଘାତ ସ୍ଥାନକୁ ହଲାନ୍ତୁ ନାହିଁ। କାମୁଡ଼ା ଘାକୁ କାଟନ୍ତୁ ବା ଚୁଷନ୍ତୁ ନାହିଁ। ଫୁଲା ବ୍ୟାପିଲେ, ଝିମେଇ ଲାଗିଲେ ବା ନିଶ୍ୱାସ କଷ୍ଟ ହେଲେ ତୁରନ୍ତ କୁହନ୍ତୁ।"
+  mental:
+    en: "You are not alone. If you have thoughts of harming yourself, tell the staff now, or call Tele-MANAS 14416 (free, 24 hours)."
+    hi: "आप अकेले नहीं हैं। खुद को नुकसान पहुँचाने के विचार आएँ तो अभी स्टाफ़ को बताएँ, या टेली-मानस 14416 पर कॉल करें (मुफ़्त, 24 घंटे)।"
+    or: "ଆପଣ ଏକା ନୁହଁନ୍ତି। ନିଜକୁ କ୍ଷତି କରିବା ଚିନ୍ତା ଆସିଲେ ଏବେ କର୍ମଚାରୀଙ୍କୁ କୁହନ୍ତୁ, ବା Tele-MANAS 14416 ରେ ଫୋନ୍ କରନ୍ତୁ (ମାଗଣା, 24 ଘଣ୍ଟା)।"
+  endocrine:
+    en: "If you feel very drowsy, confused or keep vomiting, tell the staff immediately."
+    hi: "बहुत नींद आए, भ्रम हो या लगातार उल्टी हो तो तुरंत स्टाफ़ को बताएँ।"
+    or: "ବହୁତ ଝିମେଇ ଲାଗିଲେ, ବିଭ୍ରାନ୍ତ ଲାଗିଲେ ବା ବାରମ୍ବାର ବାନ୍ତି ହେଲେ ତୁରନ୍ତ କୁହନ୍ତୁ।"

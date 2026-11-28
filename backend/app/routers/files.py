@@ -7,7 +7,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, Response, Upl
 from .. import audit, storage
 from ..config import get_settings
 from ..models import Encounter, Facility, FileObject, User
-from ..schemas import ADMIN_ROLES, FileKind, FileOut
+from ..schemas import ADMIN_ROLES, FileKind, FileOut, ReportTextIn
 from ..security import DB, CurrentUser, decode, file_token
 from ..services import now, own_patient
 from ..triage.reports import SAMPLE_REPORTS, render
@@ -19,7 +19,8 @@ def file_out(f: FileObject, request: Request | None = None, user: User | None = 
     url = None
     if request and user and not f.purged_at:
         url = str(request.url_for("file_content", fid=f.id)) + f"?sig={file_token(f.id, user.id)}"
-    return FileOut(id=f.id, filename=f.filename, content_type=f.content_type, size=f.size, kind=f.kind, encounter_id=f.encounter_id, uploaded_at=f.uploaded_at, expires_at=f.expires_at, purged_at=f.purged_at, url=url)
+    return FileOut(id=f.id, filename=f.filename, content_type=f.content_type, size=f.size, kind=f.kind, encounter_id=f.encounter_id, uploaded_at=f.uploaded_at, expires_at=f.expires_at, purged_at=f.purged_at, url=url,
+                   text_source=f.text_source, text=f.text if url else None)
 
 
 @router.post("/files", response_model=FileOut)
@@ -58,6 +59,12 @@ async def upload(
     if encounter_id:
         fac_id = db.get(Encounter, encounter_id).facility_id
     f = FileObject(filename=(file.filename or "upload")[:255], content_type=ctype, size=len(data), kind=kind, encounter_id=encounter_id, facility_id=fac_id, uploaded_by=user.id, expires_at=storage.expiry_for(kind), sample_key=sample_key, boxes=boxes)
+    if kind == "report" and ctype == "application/pdf":
+        from ..clinical.ocr import pdf_text
+
+        text = pdf_text(data)
+        if text:
+            f.text, f.text_source, f.text_at = text, "pdf-text", now()
     db.add(f)
     db.flush()
     try:
@@ -89,6 +96,29 @@ def get_file(fid: str, request: Request, user: CurrentUser, db: DB):
             raise HTTPException(403, "Only the doctors and nurses treating this patient can open their documents")
     if enc and user.role in ("doctor", "nurse", "patient"):
         audit.record(db, user, "VIEW", "file", f.id, f"Document opened: {f.kind} {f.filename}", enc.patient.code, enc.facility_id)
+    return file_out(f, request, user)
+
+
+@router.post("/files/{fid}/text", response_model=FileOut)
+def save_report_text(fid: str, body: ReportTextIn, request: Request, user: CurrentUser, db: DB):
+    """Text read from a report on the staff member's own device (OCR) or typed in. Values are parsed by the lab
+    reader and appear in the visit's note with this file as their source; the doctor's brief is redone."""
+    from ..clinical.ocr import clean
+    from ..services import bump
+    from ..triage.pipeline import refresh_report
+
+    f = db.get(FileObject, fid)
+    if not f or f.kind != "report":
+        raise HTTPException(404, "Report not found")
+    enc = db.get(Encounter, f.encounter_id) if f.encounter_id else None
+    if f.uploaded_by != user.id and (user.role not in ("doctor", "nurse") or not enc or enc.facility_id != user.facility_id):
+        raise HTTPException(403, "Only the doctors and nurses treating this patient can add report text")
+    f.text, f.text_source, f.text_at = clean(body.text), body.engine, now()
+    if enc:
+        refresh_report(enc, f)
+        bump(enc)
+    audit.record(db, user, "UPDATE", "file", f.id, f"Report text added ({body.engine}, {len(f.text)} characters)", enc.patient.code if enc else None, enc.facility_id if enc else None)
+    db.commit()
     return file_out(f, request, user)
 
 

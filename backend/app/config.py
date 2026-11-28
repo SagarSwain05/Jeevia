@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -58,11 +59,14 @@ class Settings(BaseSettings):
     retention_hours_report: int = 2160  # 90 days: reports travel with referrals and are reused on later visits
     directory_autoload: bool = True  # load directory_data/ snapshot into an empty facility_directory at start-up
 
-    # Doctor-queue summaries. "template" (deterministic, free, no data leaves the server) or "anthropic"
-    # (Claude, batches of `summary_batch_size`; needs JEEVIA_ANTHROPIC_API_KEY). Never sets urgency.
-    summary_provider: str = "template"
+    # Doctor-queue summaries. "ontology" (default: clinical ontology + lab reader, deterministic, free, no data
+    # leaves the server). Optional AI providers, used only if chosen AND keyed: "gemini" (GEMINI_API_KEY) or
+    # "anthropic" (JEEVIA_ANTHROPIC_API_KEY). Batches of `summary_batch_size`. Never sets urgency.
+    summary_provider: str = "ontology"
     anthropic_api_key: str | None = None
     summary_model: str = "claude-opus-5-5"
+    gemini_api_key: str | None = Field(default=None, validation_alias=AliasChoices("JEEVIA_GEMINI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"))
+    gemini_model: str = "gemini-2.5-flash"
     summary_batch_size: int = 20
 
     escalate_red_min: int = 15

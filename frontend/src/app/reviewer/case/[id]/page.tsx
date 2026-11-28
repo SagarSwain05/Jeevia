@@ -14,7 +14,9 @@ import { Badge, Button, Card, CardHeader, ErrorNote, FieldError, Label, Modal, S
 import { toast } from "@/components/ui/toast";
 import { NoteView, UrgencyBadge, urgencyBar } from "@/components/triage/note";
 import { useFile } from "@/components/triage/source";
-import type { Encounter, ExportFormat, Facility, ShareLink, Urgency } from "@/lib/types";
+import { ReportReader } from "@/components/triage/report-reader";
+import { PatientSummaryCard } from "@/components/triage/patient-summary";
+import type { Encounter, ExportFormat, Facility, FileObject, ShareLink, Urgency } from "@/lib/types";
 import { ShareQrModal } from "@/components/triage/share-qr";
 import { PatientEditModal } from "@/components/triage/patient-edit";
 import { WorkerPanel } from "@/components/triage/worker-panel";
@@ -32,11 +34,14 @@ const OVERRIDE_CATEGORIES = [
   "Clinical judgement — other",
 ];
 
-function FileThumb({ id }: { id: string }) {
+function FileThumb({ id, canRead, onRead }: { id: string; canRead?: boolean; onRead?: () => void }) {
   const { tr } = usePrefs();
-  const f = useFile(id);
+  const loaded = useFile(id);
+  const [fresh, setFresh] = useState<FileObject | null>(null);
+  const f = fresh ?? loaded;
   if (!f) return <div className="h-20 w-28 animate-pulse rounded-lg bg-canvas" />;
   return (
+    <div className="w-28">
     <a href={f.url ?? undefined} target="_blank" rel="noreferrer" className="block w-28" title={f.filename}>
       {f.url && f.content_type.startsWith("image") ? (
         // eslint-disable-next-line @next/next/no-img-element
@@ -47,6 +52,10 @@ function FileThumb({ id }: { id: string }) {
       <p className="mt-1 truncate text-[11px] text-muted">{f.filename}</p>
       <p className="text-[10px] text-subtle">{tr("expires")} {fmtDate(f.expires_at)}</p>
     </a>
+    {canRead && f.kind === "report" && !f.content_type.includes("svg") && (
+      <ReportReader file={f} onSaved={(x) => { setFresh(x); onRead?.(); }} />
+    )}
+    </div>
   );
 }
 
@@ -307,12 +316,14 @@ export default function CasePage() {
 
       <div className="mt-4">{n ? <NoteView enc={enc} density={density} /> : <p className="text-sm text-muted">{tr("No note generated.")}</p>}</div>
 
+      {enc.patient_summary && <PatientSummaryCard className="mt-4" summary={enc.patient_summary} encounterId={enc.id} switchable key={enc.source_version} />}
+
       {!!enc.intake?.file_ids.length && (
         <Card className="mt-4">
           <CardHeader title={tr("Uploaded files")} subtitle={tr("Raw files expire automatically under the retention policy")} icon={<Paperclip className="size-4" />} />
           <div className="flex flex-wrap gap-3 p-4">
             {enc.intake.file_ids.map((f) => (
-              <FileThumb key={f} id={f} />
+              <FileThumb key={f} id={f} canRead={user?.role === "doctor" || user?.role === "nurse"} onRead={reload} />
             ))}
           </div>
         </Card>

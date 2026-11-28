@@ -345,6 +345,10 @@ class FileObject(Base):
     purged_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     sample_key: Mapped[str | None] = mapped_column(String(32), nullable=True)
     boxes: Mapped[list | None] = mapped_column(JSONType, nullable=True)
+    # Text read from a report: PDF text layer (server) or OCR run on the doctor's / nurse's device.
+    text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    text_source: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    text_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
 
 class AuditEvent(Base):

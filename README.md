@@ -134,6 +134,45 @@ flowchart LR
 If the network drops, the kiosk saves the intake on the device and sends it when the connection returns, keeping the
 real capture time so waiting time is never understated.
 
+### Architecture diagrams and where each part lives
+
+The system follows these five designs and the original sketches. Every box in them is implemented. The table maps
+each part to its code.
+
+| Diagram | Implemented as |
+|---|---|
+| [Triage Routing](docs/architecture/01-triage-routing.jpg) | Three entry channels: patient app, kiosk tab and nurse/doctor entry. Online or offline (encrypted outbox → `/sync/intakes` batch upload with duplicate, registration and slot checks). Rules give Red / Orange / Yellow / Green. Daily token. Smart routing to department → doctor → nurse. Referral IDs. Doctor handling (FCFS within severity, load-weighted). Audit under the same patient ID. |
+| [Patient Intake & Scenario-Based Pre-Consult Flow](docs/architecture/02-patient-intake-flow.jpg) | Language choice, basic questions, 19 pre-coded scenarios (`backend/app/triage/scenarios.yaml`, en/hi/or, cross-selection merges questions). No LLM at intake. Complex conditions go to doctor review. Reports reused within 90 days. AI-free summary at the doctor stage. |
+| [Hospital Triage Management System](docs/architecture/03-hospital-triage-management.jpg) | Hospital layer (national directory) → department layer (`departments`) → doctor layer → associated nurse (`app/routing.py`). Patient records, audit history and referral (internal or external, `REF-XXXXXX`). Patients book only in their home district, nearest first; facilities elsewhere need a referral. |
+| [Batch Summarization](docs/architecture/04-batch-summarization.jpg) | Doctor queue → batches of 20 → one brief per patient → mapped by encounter ID and checked against the record version → Ready / Pending / Stale counters. A changed record re-summarises only that record (`app/summaries.py`). |
+| [Complete End-to-End](docs/architecture/05-end-to-end.jpg) | Entry → registration and identity → intake and triage (no AI) → token → smart routing → doctor-queue summaries → review and treatment → record, audit and outcome. |
+| Sketches: [routing](docs/architecture/sketch-triage-routing.jpg), [feasibility](docs/architecture/sketch-architecture-feasibility.jpg), [doctor-queue model](docs/architecture/sketch-doctor-queue-model.jpg), [intake](docs/architecture/sketch-patient-intake.jpg) | Same flows. The sketches' "model only on the doctor's side" is met without any model: the **clinical ontology** (`app/clinical/ontology.yaml`, 61 concepts with ICD-10 symptom codes, en/hi/or) and the **lab reader** (`app/clinical/labs.py`) write the briefs. Reports are read from the PDF text layer on the server, or by **OCR on the staff member's own device** (Tesseract in the browser). |
+
+<details><summary>Show the diagrams</summary>
+
+![Triage routing](docs/architecture/01-triage-routing.jpg)
+![Patient intake flow](docs/architecture/02-patient-intake-flow.jpg)
+![Hospital triage management](docs/architecture/03-hospital-triage-management.jpg)
+![Batch summarization](docs/architecture/04-batch-summarization.jpg)
+![End to end](docs/architecture/05-end-to-end.jpg)
+![Sketch — triage routing](docs/architecture/sketch-triage-routing.jpg)
+![Sketch — architecture feasibility](docs/architecture/sketch-architecture-feasibility.jpg)
+![Sketch — doctor queue model](docs/architecture/sketch-doctor-queue-model.jpg)
+![Sketch — patient intake](docs/architecture/sketch-patient-intake.jpg)
+
+</details>
+
+**Summaries without AI.** Each visit gets two summaries, both built on the server from the ontology:
+
+- **Doctor's brief:** triage reason; presenting complaints with ICD-10 codes and body systems; pertinent negatives
+  ("no cough", "खांसी नहीं", "କାଶ ନାହିଁ"); abnormal vitals and report values; history; referral; suggested
+  department and missing information.
+- **Patient's summary**, in their language: what they told us; their token and department; the doctor's notes once
+  seen; and when to tell staff at once.
+
+Neither summary shows urgency or makes a diagnosis. Gemini or Claude can be switched on instead
+(`SUMMARY_PROVIDER`). Any failure falls back to the ontology brief.
+
 ## 5. Technology — what is used for what
 
 | Layer | Technology | Used for |
@@ -258,7 +297,8 @@ Locally the OTP provider is `mock` (the code is shown on screen) and files go to
 | `S3_*` | Optional S3-compatible storage (e.g. Cloudflare R2) | unset |
 | `RETENTION_HOURS_AUDIO` / `_IMAGE` / `_REPORT` | Automatic expiry of uploads | 24 / 72 / 2160 |
 | `ESCALATE_RED_MIN` / `ESCALATE_ORANGE_MIN` / `ESCALATE_YELLOW_MIN` | Auto-escalation windows | 15 / 30 / 60 |
-| `SUMMARY_PROVIDER` | Doctor-queue briefs: `template` (on the server, nothing leaves it) or `anthropic` (Claude) | `template` |
+| `SUMMARY_PROVIDER` | Doctor-queue briefs: `ontology` (clinical ontology and lab reader on the server; free, nothing leaves it), or optionally `gemini` / `anthropic` | `ontology` |
+| `GEMINI_API_KEY` (or `GOOGLE_API_KEY`), `GEMINI_MODEL` | Only for `SUMMARY_PROVIDER=gemini` | unset, `gemini-2.5-flash` |
 | `ANTHROPIC_API_KEY`, `SUMMARY_MODEL`, `SUMMARY_BATCH_SIZE` | Only for `SUMMARY_PROVIDER=anthropic` | unset, `claude-opus-5-5`, 20 |
 | `CLIENT_IP_STRATEGY` | How the caller's address is read for per-network limits: `hop:N` (N-th `X-Forwarded-For` entry from the right), `first`, `direct`, or a header name | `hop:3` |
 | `REQUIRE_BOUND_DEVICE` | Staff kiosk must be a bound device | `true` |
@@ -327,8 +367,8 @@ register their organisation first so its clinics appear.
 
 - **Twilio trial:** SMS codes reach only numbers verified in the Twilio console until the account is upgraded.
 - **Render free instance:** may sleep when idle; the keep-alive workflow and the **Wake server** button cover this. A paid instance removes it.
-- **Clinical rules:** keyword rules cover English, Hindi and Odia; other languages are flagged for a person to read. Orange-level criteria are an implementation of AIIMS-style grading and should be reviewed by the clinical lead.
-- **Note pipeline:** summaries use a deterministic template; server-side Indic ASR (IndicConformer / Bhashini), translation (IndicTrans2), OCR (PaddleOCR) and a bounded summariser plug in behind `backend/app/triage/pipeline.py` without changing the note format.
+- **Clinical rules:** keyword rules cover English, Hindi and Odia; other languages are flagged for a person to read. The rules were reviewed against published guidelines ([docs/CLINICAL_REVIEW.md](docs/CLINICAL_REVIEW.md)) and 15 gaps were closed. That review was not done by a licensed clinician, so the facility's medical officer must still sign off the sheet at the end of that document before clinical use.
+- **Note pipeline:** summaries come from the clinical ontology. Photo reports are read by OCR on the staff device, and PDFs from their text layer. Handwritten slips read poorly by OCR, so staff check or type the values before saving. Server-side Indic speech recognition (IndicConformer / Bhashini) and translation (IndicTrans2) can plug in behind `backend/app/triage/pipeline.py` without changing the note format.
 - **Facility directory coverage:** OpenStreetMap is thorough for hospitals and PHCs but uneven for village sub-centres; supervisors can add missing public facilities. The official NHM/HFR registry can be loaded into the same table when access is available.
 
 | Area | Owner |

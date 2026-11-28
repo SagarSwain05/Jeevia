@@ -78,7 +78,15 @@ def build_note(*, intake: dict, patient, hits: list[dict], files: list, history:
             continue
         sample = SAMPLE_REPORTS.get(f.sample_key or "")
         if not sample:
-            missing.append(f'Uploaded report "{f.filename}" is awaiting OCR — review the image directly')
+            read = report_labs(f, patient.sex)
+            if read is None:
+                missing.append(f'Uploaded report "{f.filename}" not read yet — open it and use "Read report text"')
+            else:
+                labs.extend(read)
+                g = next((x for x in read if x["label"] in ("Random blood sugar", "Fasting blood sugar")), None)
+                if g and v.get("glucose") and abs(v["glucose"] - float(g["value"].replace(",", ""))) > 40:
+                    g["needs_check"] = True
+                    disagreements.append({"field": "Blood glucose", "values": [{"engine": "Entered today", "value": f"{_fmt(v['glucose'])} mg/dL"}, {"engine": "Report", "value": f"{g['value']} mg/dL"}], "action": "Needs checking — confirm the date of the report"})
             continue
         for i, row in enumerate(sample["rows"]):
             ev = {
@@ -207,6 +215,43 @@ def build_note(*, intake: dict, patient, hits: list[dict], files: list, history:
         "generated_by": "stub-pipeline (rules v1 + template summariser)",
         "generated_at": datetime.now(timezone.utc).isoformat(),
     }
+
+
+ENGINES = {"pdf-text": "PDF text layer", "device-ocr": "OCR on staff device (Tesseract)", "typed": "Typed from the report by staff"}
+
+
+def report_labs(f, sex: str | None) -> list[dict] | None:
+    """Lab values read from a report's text (None when the report has no text yet)."""
+    if not getattr(f, "text", None):
+        return None
+    from ..clinical.labs import parse
+
+    out = []
+    for r in parse(f.text, sex):
+        out.append({
+            "id": _vid(),
+            "label": r["label"],
+            "value": r["value"],
+            "unit": r["unit"],
+            "reference": r["reference"],
+            "status": "abnormal" if r["status"] == "critical" else r["status"],
+            "needs_check": r["status"] == "critical",
+            "source": {"kind": "image_crop", "engine": ENGINES.get(f.text_source or "", "Report text"), "file_id": f.id, "bbox": None, "crop_text": r["line"]},
+        })
+    return out
+
+
+def refresh_report(e, f) -> None:
+    """Re-read one report into an existing visit's note after its text was added."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    note = dict(e.note or {})
+    labs = [x for x in note.get("labs", []) if (x.get("source") or {}).get("file_id") != f.id]
+    labs += report_labs(f, e.patient.sex) or []
+    note["labs"] = labs
+    note["missing_info"] = [m for m in note.get("missing_info", []) if f'"{f.filename}"' not in m]
+    e.note = note
+    flag_modified(e, "note")
 
 
 def infer_specialist(intake: dict, age: int) -> str:

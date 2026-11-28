@@ -277,7 +277,11 @@ def choose_facility(
         for f in rows
     ]
     out = [c for c in out if c.in_home_district or c.id == own_fac] if home else out
-    out.sort(key=lambda c: (c.distance_km is None, c.distance_km or 0, c.waiting, c.name))
+    # "Nearest suitable" (diagrams, scenario B): a doctor on duty first, then distance in 5 km bands, then the
+    # queue per doctor on duty — so a slightly farther centre with free doctors beats an overloaded nearer one.
+    out.sort(key=lambda c: (c.doctors_on_duty == 0, c.distance_km is None, round((c.distance_km or 0) / 5), c.waiting / max(1, c.doctors_on_duty), c.name))
+    if out and out[0].doctors_on_duty:
+        out[0].recommended = True
     return out[:limit]
 
 
@@ -418,3 +422,19 @@ def sync_intakes(body: SyncIn, user: CurrentUser, db: DB, request: Request):
 
 
 __all__ = ["router", "attach_reused", "or_"]
+
+
+@router.get("/encounters/{eid}/patient-summary")
+def get_patient_summary(eid: str, user: CurrentUser, db: DB, lang: str | None = None):
+    """The patient's own summary in a chosen language (en / hi / or) — for printing or reading aloud."""
+    from ..services import load_encounter, own_patient, patient_summary_for
+    from ..models import Encounter as _E
+
+    if user.role == "patient":
+        e = db.get(_E, eid)
+        mine = own_patient(db, user)
+        if not e or not mine or e.patient_id != mine.id:
+            raise HTTPException(404, "Visit not found")
+    else:
+        e = load_encounter(db, eid, user, read_only=True)
+    return patient_summary_for(e, lang)

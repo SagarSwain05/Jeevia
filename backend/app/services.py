@@ -195,6 +195,12 @@ def encounter_out(e: Encounter, viewer: User) -> EncounterOut:
     )
     if viewer.role not in ("patient", "kiosk"):
         _attach_routing(e, out)
+    try:
+        out.patient_summary = patient_summary_for(e)
+    except Exception:  # a summary must never break the record itself
+        import logging
+
+        logging.getLogger("jeevia").exception("patient summary failed")
     if viewer.role in ("patient", "kiosk"):
         # Health outputs stay reviewer-facing: no urgency, no AI note, no override.
         out.urgency = None
@@ -204,6 +210,21 @@ def encounter_out(e: Encounter, viewer: User) -> EncounterOut:
         out.specialist_required = None
         out.referral_needed = None
     return out
+
+
+def patient_summary_for(e: Encounter, lang: str | None = None) -> dict:
+    from sqlalchemy import select as _select
+    from sqlalchemy.orm import object_session
+
+    from .clinical.brief import patient_summary
+    from .models import Department, Referral
+
+    db = object_session(e)
+    dept = db.get(Department, e.department_id).name if db is not None and e.department_id and db.get(Department, e.department_id) else None
+    ref = None
+    if db is not None and e.status == "referred":
+        ref = db.scalar(_select(Referral).where(Referral.encounter_id == e.id).order_by(Referral.created_at.desc()).limit(1))
+    return patient_summary(e, lang, ref, dept)
 
 
 def _attach_routing(e: Encounter, out: EncounterOut) -> None:

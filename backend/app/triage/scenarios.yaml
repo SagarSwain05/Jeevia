@@ -352,6 +352,46 @@ scenarios:
           - { en: "No — routine follow-up", hi: "नहीं — नियमित जाँच", or: "ନାହିଁ — ନିୟମିତ ଯାଞ୍ଚ" }
           - { en: "Yes — worse", hi: "हाँ — ज़्यादा खराब", or: "ହଁ — ଅଧିକ ଖରାପ", flag: yellow, why: "Serious illness worse than at the last visit" }
 
+  - key: bite_poison
+    code: SC17
+    icon: bug
+    label: { en: "Bite, sting or poison", hi: "काटना, डंक या ज़हर", or: "କାମୁଡ଼ା, ଦଂଶନ ବା ବିଷ" }
+    category: normal
+    departments: [GEN, MED]
+    questions:
+      - qid: bite_what
+        q: { en: "What happened?", hi: "क्या हुआ?", or: "କ’ଣ ହେଲା?" }
+        options:
+          - { en: "Snake bite", hi: "सांप ने काटा", or: "ସାପ କାମୁଡ଼ିଲା", flag: red, why: "Snake bite (anti-snake venom may be needed)" }
+          - { en: "Swallowed poison, pesticide or too many tablets", hi: "ज़हर, कीटनाशक या ज़्यादा गोलियाँ खा लीं", or: "ବିଷ, କୀଟନାଶକ ବା ଅଧିକ ଔଷଧ ଖାଇଲେ", flag: red, why: "Poisoning or overdose" }
+          - { en: "Scorpion sting", hi: "बिच्छू ने डंक मारा", or: "ବିଛା ଦଂଶନ", flag: orange, why: "Scorpion sting" }
+          - { en: "Dog, monkey or other animal bite", hi: "कुत्ते, बंदर या जानवर ने काटा", or: "କୁକୁର, ମାଙ୍କଡ଼ ବା ପଶୁ କାମୁଡ଼ିଲା", flag: yellow, why: "Animal bite — rabies vaccine needed the same day" }
+          - { en: "Bee or insect sting", hi: "मधुमक्खी या कीड़े का डंक", or: "ମହୁମାଛି ବା କୀଟ ଦଂଶନ" }
+      - qid: bite_breath
+        q: { en: "Any breathing difficulty, swelling of face or fainting?", hi: "सांस में तकलीफ़, चेहरे पर सूजन या बेहोशी?", or: "ନିଶ୍ୱାସ କଷ୍ଟ, ମୁହଁ ଫୁଲିବା ବା ଅଜ୍ଞାନ?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — breathing difficulty, swelling or fainting", hi: "हाँ — सांस में तकलीफ़, सूजन या बेहोशी", or: "ହଁ — ନିଶ୍ୱାସ କଷ୍ଟ, ଫୁଲା ବା ଅଜ୍ଞାନ", flag: red, why: "Bite or sting with breathing difficulty, swelling or fainting" }
+
+  - key: mental_health
+    code: SC18
+    icon: heart_hand
+    label: { en: "Feeling low, anxious or stressed", hi: "उदासी, घबराहट या तनाव", or: "ମନ ଦୁଃଖ, ଚିନ୍ତା ବା ଚାପ" }
+    category: normal
+    departments: [GEN, MED]
+    questions:
+      - qid: mind_sleep
+        q: { en: "For how long?", hi: "कब से?", or: "କେବେଠୁ?" }
+        options:
+          - { en: "Less than 2 weeks", hi: "2 हफ्ते से कम", or: "2 ସପ୍ତାହରୁ କମ୍" }
+          - { en: "2 weeks or more", hi: "2 हफ्ते या ज़्यादा", or: "2 ସପ୍ତାହ ବା ଅଧିକ" }
+      - qid: mind_harm
+        q: { en: "Any thoughts of harming yourself or ending your life?", hi: "क्या खुद को नुकसान पहुँचाने या जान देने के विचार आते हैं?", or: "ନିଜକୁ କ୍ଷତି କରିବା ବା ଜୀବନ ଶେଷ କରିବା ଚିନ୍ତା ଆସେ କି?" }
+        options:
+          - { en: "No", hi: "नहीं", or: "ନାହିଁ" }
+          - { en: "Yes — thoughts of self-harm", hi: "हाँ — खुद को नुकसान के विचार", or: "ହଁ — ନିଜକୁ କ୍ଷତି କରିବା ଚିନ୍ତା", flag: orange, why: "Thoughts of self-harm" }
+          - { en: "Already harmed myself or took something", hi: "खुद को नुकसान पहुँचा लिया या कुछ खा लिया", or: "ନିଜକୁ କ୍ଷତି କଲେଣି ବା କିଛି ଖାଇଲେଣି", flag: red, why: "Self-harm or ingestion has already happened" }
+
   - key: checkup
     code: SC16
     icon: clipboard

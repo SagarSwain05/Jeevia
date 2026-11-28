@@ -63,6 +63,10 @@ async def lifespan(_: FastAPI):
 
     if get_settings().directory_autoload:
         directory.load_in_background_if_empty(SessionLocal)
+    if settings.env == "production":
+        from . import maintenance
+
+        threading.Thread(target=maintenance.run_pending, args=(SessionLocal,), name="maintenance", daemon=True).start()
     stop = threading.Event()
     threading.Thread(target=_housekeeping_loop, args=(stop,), name="housekeeping", daemon=True).start()
     log.info("Jeevia API ready", extra={"path": settings.database_url.split("@")[-1]})

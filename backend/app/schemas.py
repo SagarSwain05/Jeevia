@@ -436,6 +436,8 @@ class EncounterOut(BaseModel):
     referral_in: "ReferralOut | None" = None
     treatment: dict[str, Any] | None = None
     ai_summary: "SummaryOut | None" = None
+    # Plain-language summary for the patient (ontology, their language); never includes urgency.
+    patient_summary: dict[str, Any] | None = None
     high_complexity: bool = False
 
 
@@ -673,6 +675,7 @@ class FacilityChoice(BaseModel):
     doctors_on_duty: int
     waiting: int
     in_home_district: bool
+    recommended: bool = False
 
 
 class SyncItem(BaseModel):
@@ -909,6 +912,13 @@ class FileOut(BaseModel):
     expires_at: datetime
     purged_at: datetime | None
     url: str | None = None
+    text_source: str | None = None
+    text: str | None = None
+
+
+class ReportTextIn(BaseModel):
+    text: str = Field(min_length=1, max_length=20_000)
+    engine: Literal["device-ocr", "typed"] = "device-ocr"
 
 
 class AuditOut(ORM):

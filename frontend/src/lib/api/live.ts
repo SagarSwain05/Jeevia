@@ -224,6 +224,8 @@ export const liveApi: JeeviaApi = {
     return json("/files", { method: "POST", body: fd });
   },
   getFile: (id) => json(`/files/${id}`),
+  saveReportText: (id, text, engine) => post(`/files/${id}/text`, { text, engine }),
+  patientSummary: (eid, lang) => json(`/encounters/${eid}/patient-summary${lang ? `?lang=${lang}` : ""}`),
 
   listAudit: (f) => {
     const qs = new URLSearchParams();

@@ -511,6 +511,7 @@ export interface Encounter {
   referral_in?: Referral | null;
   treatment?: Treatment | null;
   ai_summary?: AiSummary | null;
+  patient_summary?: PatientSummary | null;
   /** Serious / long-term condition: doctor review with all recent reports. */
   high_complexity?: boolean;
 }
@@ -631,6 +632,8 @@ export interface FacilityChoice {
   doctors_on_duty: number;
   waiting: number;
   in_home_district: boolean;
+  /** Nearest suitable: a doctor on duty, close by, shortest queue per doctor. */
+  recommended?: boolean;
 }
 
 export interface SyncResult {
@@ -839,6 +842,19 @@ export interface FileObject {
   purged_at: string | null;
   /** Object URL / data URL for previews (mock) or signed path (live). */
   url?: string | null;
+  /** Where the report's text came from: PDF text layer, OCR on a staff device, or typed in. */
+  text_source?: "pdf-text" | "device-ocr" | "typed" | null;
+  text?: string | null;
+}
+
+/** Plain-language summary for the patient, in their language. Never shows urgency or a diagnosis by itself. */
+export interface PatientSummary {
+  encounter_id: string;
+  language: string;
+  title: string;
+  sections: { title: string; items: string[] }[];
+  note: string;
+  generated_by: string;
 }
 
 export interface RetentionStatus {

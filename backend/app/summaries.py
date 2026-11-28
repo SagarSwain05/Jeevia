@@ -2,8 +2,10 @@
 
 1. Collect   — the open visits in a doctor's queue (or the whole facility) whose summary is missing or stale.
 2. Batch     — split into groups of `summary_batch_size` (20 → 70 patients = 20 + 20 + 20 + 10).
-3. Summarise — one request per batch. Provider "template" builds the brief deterministically on the server;
-               provider "anthropic" asks Claude for a short brief per patient (structured JSON output).
+3. Summarise — provider "ontology" (default) builds each brief on the server from the clinical ontology
+               (app/clinical), the fired rules, vitals and report values read by PDF text / on-device OCR —
+               no AI model, no cost, nothing leaves the server. Optional: "gemini" or "anthropic" send one
+               request per batch (structured JSON); any failure falls back to the ontology brief.
 4. Map       — every brief comes back keyed by encounter id; ids we did not send are discarded.
 5. Store     — saved with the record version (`source_version`) it was made from. When the record changes
                (new vitals, edits, override, referral, treatment) the brief turns "stale" and is redone next run.
@@ -137,34 +139,63 @@ def record(e: Encounter) -> dict:
         "maternal": i.get("maternal"),
         "chronic": i.get("chronic"),
         "referral_in": bool(e.referral_in_id),
+        # used by the ontology brief only; never sent to a model (free text may hold names)
+        "_text": _free_text(e),
+        "_no_answers": [a.get("question", "") for a in i.get("answers", []) if a.get("answer") in ("No", "No — routine follow-up")],
     }
+
+
+def _free_text(e: Encounter) -> str:
+    from .triage.rules import intake_text
+
+    return intake_text(e.intake or {})
+
+
+def _for_model(records: list[dict]) -> list[dict]:
+    return [{k: v for k, v in r.items() if not k.startswith("_")} for r in records]
 
 
 # ── providers ─────────────────────────────────────────
 def provider_name() -> str:
     s = get_settings()
-    return "anthropic" if s.summary_provider == "anthropic" and s.anthropic_api_key else "template"
+    if s.summary_provider == "anthropic" and s.anthropic_api_key:
+        return "anthropic"
+    if s.summary_provider == "gemini" and s.gemini_api_key:
+        return "gemini"
+    return "ontology"
 
 
-def template(records: list[dict]) -> list[dict]:
-    from .triage.scenarios import departments_for
-    from .departments import STANDARD
+def ontology(records: list[dict]) -> list[dict]:
+    from .clinical.brief import doctor_brief
 
-    out = []
-    for r in records:
-        abnormal = [v for v in r["vitals"] + r["lab_values"] if "(abnormal)" in v]
-        key = ", ".join(abnormal[:2]) or (r["flags"][0] if r["flags"] else "no red flags recorded")
-        short = f"{r['chief_complaint']}{' · ' + r['duration'] if r['duration'] else ''} — {key}"[:140]
-        bullets = [{"label": "Triage reason", "text": "; ".join(r["flags"][:3]) or "Routine — no rule criteria met"}]
-        details = [f"{r['age']}{r['sex']}", *(r["vitals"][:4]), *(r["answers"][:2])]
-        bullets.append({"label": "Key details", "text": "; ".join(details)})
-        bullets.append({"label": "Relevant history", "text": "; ".join(r["history"][:2]) or "Not recorded"})
-        bullets.append({"label": "Referral", "text": "Referred in from another facility" if r["referral_in"] else "None"})
-        dept = next(iter(departments_for(r["scenarios"])), "GEN")
-        missing = f"; missing: {', '.join(r['missing'][:2])}" if r["missing"] else ""
-        bullets.append({"label": "Suggested review", "text": f"{STANDARD.get(dept, ('General OPD',))[0]} review{missing}"})
-        out.append({"encounter_id": r["encounter_id"], "short": short, "bullets": bullets})
-    return out
+    return [doctor_brief(r) for r in records]
+
+
+template = ontology  # older name
+
+
+def gemini(records: list[dict]) -> list[dict]:
+    """Optional: Google Gemini via its REST API (JEEVIA_SUMMARY_PROVIDER=gemini + GEMINI_API_KEY)."""
+    import httpx
+
+    s = get_settings()
+    schema = {
+        "type": "OBJECT",
+        "properties": {"summaries": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+            "encounter_id": {"type": "STRING"}, "short": {"type": "STRING"},
+            "bullets": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {"label": {"type": "STRING"}, "text": {"type": "STRING"}}, "required": ["label", "text"]}},
+        }, "required": ["encounter_id", "short", "bullets"]}}},
+        "required": ["summaries"],
+    }
+    body = {
+        "systemInstruction": {"parts": [{"text": SYSTEM}]},
+        "contents": [{"role": "user", "parts": [{"text": "Patient records (JSON):\n" + json.dumps(_for_model(records), ensure_ascii=False, default=str)}]}],
+        "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema, "temperature": 0.2},
+    }
+    r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{s.gemini_model}:generateContent", headers={"x-goog-api-key": s.gemini_api_key}, json=body, timeout=120)
+    r.raise_for_status()
+    text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+    return json.loads(text)["summaries"]
 
 
 def anthropic(records: list[dict]) -> list[dict]:
@@ -179,7 +210,7 @@ def anthropic(records: list[dict]) -> list[dict]:
         fallbacks="default",
         output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
         system=SYSTEM,
-        messages=[{"role": "user", "content": "Patient records (JSON):\n" + json.dumps(records, ensure_ascii=False, default=str)}],
+        messages=[{"role": "user", "content": "Patient records (JSON):\n" + json.dumps(_for_model(records), ensure_ascii=False, default=str)}],
     )
     if response.stop_reason == "refusal":
         raise RuntimeError("summary request declined")
@@ -210,13 +241,17 @@ def run(db: Session, facility_id: str, doctor_id: str | None) -> dict:
         batch = todo[start : start + size]
         versions = {e.id: e.source_version or 1 for e in batch}
         recs = [record(e) for e in batch]
-        model = provider_name()
+        provider = provider_name()
         try:
-            items = anthropic(recs) if model == "anthropic" else template(recs)
-            model = s.summary_model if model == "anthropic" else "template-v1"
+            if provider == "anthropic":
+                items, model = anthropic(recs), s.summary_model
+            elif provider == "gemini":
+                items, model = gemini(recs), s.gemini_model
+            else:
+                items, model = ontology(recs), "ontology-v1"
         except Exception:
-            log.exception("summary batch failed; using the template")
-            items, model = template(recs), "template-v1 (AI unavailable)"
+            log.exception("summary batch failed; using the ontology brief")
+            items, model = ontology(recs), "ontology-v1 (AI unavailable)"
         batch_id = f"bat_{uuid.uuid4().hex[:10]}"
         for it in items:
             eid = it.get("encounter_id")

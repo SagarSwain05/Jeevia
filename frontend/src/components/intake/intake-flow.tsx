@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PatientSummaryCard } from "@/components/triage/patient-summary";
 import { QRCodeSVG } from "qrcode.react";
 import {
   Mic, Square, Volume2, Check, RotateCcw, Camera, FileText, UserRound, Users, Lock, Eye, HandHeart, Stethoscope, Baby, HeartPulse, ArrowLeft, ArrowRight,
@@ -18,7 +19,7 @@ import { SAMPLE_FACILITY_ID, SAMPLE_REPORTS, sampleReportImage } from "@/lib/sam
 import { API_MODE } from "@/lib/api";
 import { langByCode } from "@/lib/i18n/languages";
 import type { DictKey } from "@/lib/i18n/dict";
-import type { ConsentMode, FileObject, IntakeAnswer, Patient, PatientCandidate, PatientCategory, PrivacyContext, SymptomEntry, VitalsInput } from "@/lib/types";
+import type { ConsentMode, FileObject, IntakeAnswer, Patient, PatientCandidate, PatientSummary, PatientCategory, PrivacyContext, SymptomEntry, VitalsInput } from "@/lib/types";
 import { DURATIONS, SEVERITIES, SYMPTOMS, contextQuestions } from "./catalog";
 import { ScenarioPicker, categoryFor, fits, isComplex, loc, mergedQuestions, useScenarios } from "./scenarios";
 
@@ -36,6 +37,8 @@ export interface IntakeResult {
   token: string;
   patientCode: string | null;
   offline: boolean;
+  encounterId?: string;
+  summary?: PatientSummary | null;
 }
 
 function BigChoice({ selected, onClick, icon, title, body, className }: { selected: boolean; onClick: () => void; icon: React.ReactNode; title: string; body?: string; className?: string }) {
@@ -414,7 +417,7 @@ export function IntakeFlow({
       const p = patient ?? (await api.createPatient(newPatient!));
       const c = await api.captureConsent({ ...consent, patient_id: p.id });
       const enc = await api.submitIntake({ ...intake, patient_id: p.id, consent_id: c.id });
-      const r = { token: enc.token ?? `A-${enc.id.slice(-3).toUpperCase()}`, patientCode: p.code, offline: false };
+      const r = { token: enc.token ?? `A-${enc.id.slice(-3).toUpperCase()}`, patientCode: p.code, offline: false, encounterId: enc.id, summary: enc.patient_summary ?? null };
       setResult(r);
       onFinished?.(r);
     } catch (e) {
@@ -444,6 +447,7 @@ export function IntakeFlow({
             <WifiOff className="size-4" /> {t("kiosk.offline")}
           </p>
         )}
+        {result.summary && result.encounterId && <PatientSummaryCard className="mt-6 text-left" summary={result.summary} encounterId={result.encounterId} />}
         <Button size="xl" className="mt-8 w-full" variant="teal" onClick={() => (onReset ? onReset() : window.location.reload())}>
           {mode === "kiosk" ? t("kiosk.done.next") : t("common.done")}
         </Button>

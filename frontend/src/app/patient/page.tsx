@@ -1,5 +1,6 @@
 "use client";
 
+import { PatientSummaryCard } from "@/components/triage/patient-summary";
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { PlusCircle, CalendarClock, MessageSquareText, PhoneCall, CheckCircle2, Hourglass, Send, FileText, Info } from "lucide-react";
@@ -81,6 +82,12 @@ export default function PatientHome() {
                   {e.reviewed_by && ` · seen by ${e.reviewed_by}`}
                   {!!e.intake?.file_ids.length && ` · ${e.intake.file_ids.length} file(s) shared`}
                 </p>
+                {e.patient_summary && (
+                  <details className="mt-2">
+                    <summary className="cursor-pointer text-sm font-semibold text-teal-700">{tr("Your visit summary")}</summary>
+                    <PatientSummaryCard className="mt-2" summary={e.patient_summary} encounterId={e.id} />
+                  </details>
+                )}
               </li>
             ))}
           </ul>

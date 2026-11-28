@@ -123,7 +123,7 @@ def test_consultation_treatment_and_summaries(client):
     with SessionLocal() as db:
         assert summaries.run(db, fid, None)["summarised"] >= 1
     st = client.get(f"{API}/summaries/status", params={"scope": "facility"}, headers=d).json()
-    assert st["ready"] >= 1 and st["pending"] == 0 and st["provider"] == "template"
+    assert st["ready"] >= 1 and st["pending"] == 0 and st["provider"] == "ontology"
     full = client.get(f"{API}/encounters/{enc['id']}", headers=d).json()
     assert full["ai_summary"]["current"] and full["ai_summary"]["bullets"][0]["label"] == "Triage reason"
     # new vitals change the record → summary becomes stale

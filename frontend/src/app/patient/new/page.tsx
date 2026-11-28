@@ -81,6 +81,7 @@ export default function NewProblem() {
                   >
                     <span className="block font-semibold text-ink">{f.name}</span>
                     <span className="mt-1 flex flex-wrap gap-1.5 text-xs">
+                      {f.recommended && <Badge tone="teal">{tr("Recommended")}</Badge>}
                       {f.distance_km != null && <Badge>{tr("{k} km", { k: f.distance_km })}</Badge>}
                       <Badge tone={f.doctors_on_duty ? "rout" : "neutral"}>{tr("{n} doctors on duty", { n: f.doctors_on_duty })}</Badge>
                       <Badge>{tr("{n} waiting", { n: f.waiting })}</Badge>

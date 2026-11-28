@@ -2,19 +2,19 @@
 
 import { useEffect, useState } from "react";
 import {
-  Baby, Bandage, BatteryLow, Brain, ClipboardList, Droplet, Ear, FlaskConical, Gauge, HeartCrack, Shield, Smile, Soup, Sparkles, Stethoscope,
+  Baby, Bandage, BatteryLow, Brain, Bug, ClipboardList, HandHeart, Droplet, Ear, FlaskConical, Gauge, HeartCrack, Shield, Smile, Soup, Sparkles, Stethoscope,
   Thermometer, Wind,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { cx } from "@/components/ui";
 import type { IntakeAnswer, Localized, PatientCategory, Scenario, ScenarioQuestion } from "@/lib/types";
 
-const CACHE = "jeevia.scenarios.v1";
+const CACHE = "jeevia.scenarios.v2";
 
 const ICONS: Record<string, React.ReactNode> = {
   thermometer: <Thermometer />, wind: <Wind />, lungs: <Wind />, heart: <HeartCrack />, stomach: <Soup />, sparkles: <Sparkles />, bandage: <Bandage />,
   brain: <Brain />, battery: <BatteryLow />, droplet: <Droplet />, gauge: <Gauge />, baby: <Baby />, child: <Smile />, ear: <Ear />, flask: <FlaskConical />,
-  shield: <Shield />, clipboard: <ClipboardList />,
+  shield: <Shield />, clipboard: <ClipboardList />, bug: <Bug />, heart_hand: <HandHeart />,
 };
 
 /** Text in the patient's language when the catalog has it (en / hi / or), otherwise English. */

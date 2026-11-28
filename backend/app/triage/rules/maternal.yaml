@@ -42,3 +42,35 @@ rules:
       all:
         - category: maternal
         - text_any: ["fluid leaking", "water broke", "पानी आ", "ପାଣି ବାହାରୁ"]
+  - id: MAT-06
+    description: Pregnant with severe-range BP (≥ 160/110)
+    urgency: red
+    when:
+      all:
+        - category: maternal
+        - any:
+            - vital_gte: { field: bp_systolic, value: 160 }
+            - vital_gte: { field: bp_diastolic, value: 110 }
+  - id: MAT-07
+    description: Pregnant with fever
+    urgency: orange
+    when:
+      all:
+        - category: maternal
+        - any:
+            - vital_gte: { field: temp_f, value: 100.4 }
+            - text_any: ["fever", "बुखार", "ज्वर", "bukhar", "ଜ୍ୱର", "ଜର"]
+  - id: MAT-08
+    description: Pregnant with abdominal pain
+    urgency: orange
+    when:
+      all:
+        - category: maternal
+        - text_any: ["abdominal pain", "stomach pain", "pain in abdomen", "पेट दर्द", "पेट में दर्द", "pet dard", "ପେଟ ଯନ୍ତ୍ରଣା", "ପେଟ ବିନ୍ଧା"]
+  - id: MAT-09
+    description: Pregnant with breathlessness or swelling of face and hands
+    urgency: orange
+    when:
+      all:
+        - category: maternal
+        - text_any: ["breathless", "short of breath", "face swelling", "swollen face", "swollen hands", "सांस", "साँस", "चेहरे पर सूजन", "हाथ में सूजन", "ମୁହଁ ଫୁଲି", "ଶ୍ୱାସ"]

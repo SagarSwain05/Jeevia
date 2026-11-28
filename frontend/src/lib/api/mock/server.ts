@@ -896,6 +896,12 @@ export const mockApi: JeeviaApi = {
   recordTreatment: async () => {
     throw new ApiError(501, "Treatment records need the live API");
   },
+  saveReportText: async () => {
+    throw new ApiError(501, "Report text needs the live API");
+  },
+  patientSummary: async () => {
+    throw new ApiError(501, "Patient summaries need the live API");
+  },
   summaryStatus: async () => ({ ready: 0, pending: 0, stale: 0, running: false, provider: "none" }),
   runSummaries: async () => ({ ready: 0, pending: 0, stale: 0, running: false, provider: "none" }),
   scenarios: async () => [],

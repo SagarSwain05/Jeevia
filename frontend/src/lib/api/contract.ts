@@ -9,6 +9,7 @@ import type {
   Escalation,
   ExportFormat,
   Facility,
+  PatientSummary,
   FacilityStats,
   Assignment,
   Department,
@@ -208,6 +209,9 @@ export interface JeeviaApi {
   /** `sampleKey` marks one of the bundled synthetic reports so OCR crops can be generated. */
   uploadFile(file: File, kind: FileObject["kind"], encounterId?: string | null, sampleKey?: string | null): Promise<FileObject>;
   getFile(id: string): Promise<FileObject>;
+  /** Text read from a report on this device (OCR) or typed in; the visit's lab values and brief are redone. */
+  saveReportText(id: string, text: string, engine: "device-ocr" | "typed"): Promise<FileObject>;
+  patientSummary(encounterId: string, lang?: string): Promise<PatientSummary>;
 
   // Audit
   listAudit(filter?: { action?: AuditAction | ""; q?: string }): Promise<AuditEvent[]>;

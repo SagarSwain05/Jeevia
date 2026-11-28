@@ -34,3 +34,26 @@ rules:
         - age_lt: 5
         - text_any: ["diarrhoea", "diarrhea", "loose motion", "दस्त", "dast", "ପତଳା ଝାଡ଼ା", "ଝାଡ଼ା"]
         - text_any: ["sunken", "dry mouth", "no urine", "धंसी", "सूखा मुंह", "सूखा मुँह", "पेशाब नहीं", "ଆଖି ପଶି", "ପାଟି ଶୁଖି", "ପରିସ୍ରା ହେଉନି"]
+  - id: IMCI-DANGER-02
+    description: Stiff neck or bulging soft spot in a young child
+    urgency: red
+    when:
+      all:
+        - age_lt: 5
+        - text_any: ["stiff neck", "bulging", "गर्दन अकड़", "गर्दन अकड", "ବେକ ଟାଣ"]
+  - id: IMCI-INFANT-01
+    description: Fever in an infant under 1 year
+    urgency: orange
+    when:
+      all:
+        - age_lt: 1
+        - any:
+            - vital_gte: { field: temp_f, value: 100.4 }
+            - text_any: ["fever", "बुखार", "ज्वर", "bukhar", "ଜ୍ୱର", "ଜର"]
+  - id: IMCI-FEVER-02
+    description: Temperature 104°F or above in a child under 5
+    urgency: orange
+    when:
+      all:
+        - age_lt: 5
+        - vital_gte: { field: temp_f, value: 104 }
